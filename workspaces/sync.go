@@ -74,11 +74,15 @@ func syncOffline(sources []Source, target Source, backupRoot string) (Report, er
 			(hasTarget && inv.tombs[item.kind+"/"+existing.record.SessionID]) {
 			continue
 		}
+		archive, hasArchive := inv.archives[key]
 		if item.target {
-			if err := repairTarget(tx, item, target, inv.trusted[key], inv.modes[key], &report); err != nil {
+			if err := repairTarget(tx, item, target, inv.trusted[key], inv.modes[key], archive, &report); err != nil {
 				return report, err
 			}
 			continue
+		}
+		if hasArchive {
+			item.record.archiveState = archive
 		}
 		id := item.record.SessionID
 		if hasTarget {
@@ -164,8 +168,9 @@ func importCode(
 		"sessionId": id, "cliSessionId": item.record.CLISessionID,
 		"cwd": cwd, "originCwd": cwd, "title": item.record.Title,
 		"createdAt": item.record.CreatedAt, "lastActivityAt": item.record.LastActivityAt,
-		"isArchived": item.record.IsArchived, "importedFrom": "local-1p-code",
+		"importedFrom": "local-1p-code",
 	}
+	item.record.archiveState.apply(row)
 	if item.record.LastFocusedAt > 0 {
 		row["lastFocusedAt"] = item.record.LastFocusedAt
 	}

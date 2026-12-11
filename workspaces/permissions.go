@@ -36,15 +36,15 @@ func permissionFields(row record) map[string]any {
 	return fields
 }
 
-// repairTarget fixes a target index that is already the newest copy: an import the user should not be asked
-// to confirm again, or one that lost its permission mode in an earlier sync. Every other field stays as is.
-func repairTarget(tx *transaction, item candidate, target Source, trusted bool, mode record, report *Report) error {
+// repairTarget updates permission and resume fields or applies a newer archive action to the most recently active copy.
+func repairTarget(tx *transaction, item candidate, target Source, trusted bool, mode record, archive archiveState, report *Report) error {
 	confirm := trusted && item.record.ImportedFrom != "" && !item.record.ResumeConfirmed
+	updateArchive := archive.ArchiveSetAtMs > max(0, item.record.ArchiveSetAtMs)
 	fields := map[string]any{}
 	if item.record.PermissionMode == "" {
 		fields = permissionFields(mode)
 	}
-	if !confirm && len(fields) == 0 {
+	if !updateArchive && !confirm && len(fields) == 0 {
 		return nil
 	}
 	data, err := readBounded(item.indexPath, maxIndexBytes)
@@ -59,6 +59,12 @@ func repairTarget(tx *transaction, item candidate, target Source, trusted bool, 
 	}
 	if confirm {
 		row["resumeConfirmed"] = true
+	}
+	if updateArchive {
+		archive.apply(row)
+		if !archive.IsArchived && item.record.ArchivedInTerminalAtMs <= archive.ArchiveSetAtMs {
+			delete(row, "archivedInTerminalAtMs")
+		}
 	}
 	for key, value := range fields {
 		row[key] = value

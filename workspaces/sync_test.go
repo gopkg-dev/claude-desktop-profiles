@@ -102,6 +102,7 @@ func TestCodeImportPreservesLocalMetadataWithoutAccountBindings(t *testing.T) {
 	f := newFixture(t)
 	original := writeRecord(t, f.source, codeTree, sessionA, cliA, 10, map[string]any{
 		"cwd": f.project, "model": "fixture-model", "effort": "high", "lastFocusedAt": 9,
+		"isArchived": true, "archiveSetAtMs": 20,
 		"remoteMcpServersConfig": map[string]any{"token": "SECRET"}, "outboundCCRRemoteId": "SECRET",
 		"permissionMode": "bypassPermissions", "envScopeId": "SECRET", "bridgeSessionIds": []string{"SECRET"},
 	})
@@ -114,7 +115,8 @@ func TestCodeImportPreservesLocalMetadataWithoutAccountBindings(t *testing.T) {
 	result := expectedIndex(f.target, codeTree, sessionA)
 	row := readRecord(t, result)
 	if row["cliSessionId"] != cliA || row["cwd"] != f.project || row["model"] != "fixture-model" ||
-		row["lastFocusedAt"] != float64(9) || row["importedFrom"] != "local-1p-code" {
+		row["lastFocusedAt"] != float64(9) || row["importedFrom"] != "local-1p-code" ||
+		row["isArchived"] != true || row["archiveSetAtMs"] != float64(20) {
 		t.Fatalf("local metadata mismatch: keys=%v", reflectKeys(row))
 	}
 	data, _ := os.ReadFile(result)
@@ -146,17 +148,19 @@ func TestNewestWinsTargetTieAndRoundTripDedupe(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	writeTestFile(t, filepath.Join(f.source.TranscriptRoot, "project", cliA+".jsonl"), "fixture")
-	writeRecord(t, f.source, codeTree, sessionA, cliA, 20, map[string]any{"cwd": f.project})
+	writeRecord(t, f.source, codeTree, sessionA, cliA, 20, map[string]any{"cwd": f.project, "isArchived": true})
 	targetPath := writeRecord(t, f.target, codeTree, sessionB, cliA, 20, map[string]any{
-		"cwd": f.project, "targetOnly": true,
+		"cwd": f.project, "isArchived": false, "targetOnly": true,
 	})
 	report, err := Sync([]Source{f.source}, f.target, f.backup)
-	if err != nil || report.CodeUpdated != 0 || readRecord(t, targetPath)["targetOnly"] != true {
+	row := readRecord(t, targetPath)
+	if err != nil || report.CodeUpdated != 0 || row["targetOnly"] != true || row["isArchived"] != false {
 		t.Fatalf("target did not win tie: %+v %v", report, err)
 	}
-	writeRecord(t, f.source, codeTree, sessionA, cliA, 30, map[string]any{"cwd": f.project})
+	writeRecord(t, f.source, codeTree, sessionA, cliA, 30, map[string]any{"cwd": f.project, "isArchived": true})
 	report, err = Sync([]Source{f.source}, f.target, f.backup)
-	if err != nil || report.CodeUpdated != 1 || readRecord(t, targetPath)["sessionId"] != sessionB {
+	row = readRecord(t, targetPath)
+	if err != nil || report.CodeUpdated != 1 || row["sessionId"] != sessionB || row["isArchived"] != true || row["archiveSetAtMs"] != nil {
 		t.Fatalf("new source failed to update logical session: %+v %v", report, err)
 	}
 	if _, err := os.Stat(expectedIndex(f.target, codeTree, sessionA)); !errors.Is(err, os.ErrNotExist) {
@@ -169,6 +173,56 @@ func TestNewestWinsTargetTieAndRoundTripDedupe(t *testing.T) {
 	backups, _ := filepath.Glob(filepath.Join(f.backup, "workspace-sync-*", codeTree, accountB, orgB, sessionB+".json"))
 	if len(backups) != 1 || readRecord(t, backups[0])["targetOnly"] != true {
 		t.Fatal("old target index not backed up")
+	}
+}
+
+func TestArchiveAndRestoreSyncWithoutNewActivity(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	writeTestFile(t, filepath.Join(f.source.TranscriptRoot, "project", cliA+".jsonl"), "fixture")
+	sourcePath := writeRecord(t, f.source, codeTree, sessionA, cliA, 20, map[string]any{
+		"isArchived": true, "archiveSetAtMs": 40, "archivedInTerminalAtMs": 35, "sourceOnly": true,
+	})
+	targetPath := writeRecord(t, f.target, codeTree, sessionB, cliA, 20, map[string]any{
+		"isArchived": false, "targetOnly": true,
+	})
+	report, err := Sync([]Source{f.source}, f.target, f.backup)
+	row := readRecord(t, targetPath)
+	if err != nil || report.CodeUpdated != 1 || row["isArchived"] != true || row["archiveSetAtMs"] != float64(40) ||
+		row["sessionId"] != sessionB || row["lastActivityAt"] != float64(20) || row["targetOnly"] != true {
+		t.Fatalf("archive did not update the existing target: report=%+v err=%v record=%v", report, err, row)
+	}
+
+	writeRecord(t, f.target, codeTree, sessionB, cliA, 20, map[string]any{
+		"isArchived": false, "archiveSetAtMs": 50, "targetOnly": true,
+	})
+	report, err = Sync([]Source{f.target}, f.source, f.backup)
+	row = readRecord(t, sourcePath)
+	if err != nil || report.CodeUpdated != 1 || row["isArchived"] != false || row["archiveSetAtMs"] != float64(50) ||
+		row["sessionId"] != sessionA || row["sourceOnly"] != true || row["archivedInTerminalAtMs"] != nil {
+		t.Fatalf("restore did not update the original session: report=%+v err=%v record=%v", report, err, row)
+	}
+	report, err = Sync([]Source{f.source}, f.target, f.backup)
+	if err != nil || report.CodeUpdated != 0 {
+		t.Fatalf("synced restore should be idempotent: report=%+v err=%v", report, err)
+	}
+}
+
+func TestArchiveStateSurvivesNewerActivityFromAnotherProfile(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	writeTestFile(t, filepath.Join(f.source.TranscriptRoot, "project", cliA+".jsonl"), "fixture")
+	writeRecord(t, f.source, codeTree, sessionA, cliA, 50, map[string]any{
+		"title": "New title", "isArchived": false, "archiveSetAtMs": 30,
+	})
+	targetPath := writeRecord(t, f.target, codeTree, sessionB, cliA, 20, map[string]any{
+		"isArchived": true, "archiveSetAtMs": 40,
+	})
+	report, err := Sync([]Source{f.source}, f.target, f.backup)
+	row := readRecord(t, targetPath)
+	if err != nil || report.CodeUpdated != 1 || row["isArchived"] != true || row["archiveSetAtMs"] != float64(40) ||
+		row["lastActivityAt"] != float64(50) || row["title"] != "New title" {
+		t.Fatalf("activity update lost the newer archive state: report=%+v err=%v record=%v", report, err, row)
 	}
 }
 

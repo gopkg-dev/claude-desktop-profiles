@@ -29,10 +29,11 @@ Report 的 CodeCopied / CodeUpdated / Tombstoned 为成功提交的数量；失�
 - 扫描 `claude-code-sessions/<accountUuid>/<orgUuid>/local_<uuid>.json`。
 - 以 cliSessionId 合并逻辑会话，较新 lastActivityAt 优先；同时间保留目标原记录。已存在的逻辑会话沿用目标 sessionId，避免来回切换重复导入。
 - 目标 TranscriptRoot 必须存在对应 `<项目目录>/<cliSessionId>.jsonl`；未找到时明确跳过，不创建只有标题而没有对话内容的索引。
-- 新索引只保留 sessionId、cliSessionId、cwd、originCwd、title、createdAt、lastActivityAt、lastFocusedAt、model、effort、isArchived，以及权限模式 permissionMode 和 Desktop 用来核对它的 autoChosenInApp、bypassChosenInApp，并标记 importedFrom=local-1p-code。不继承旧账号远端 MCP 配置、CCR/bridge ID、envScopeId、单个会话的权限放行规则（sessionPermissionUpdates、alwaysAllowedReasons）或认证字段。
+- 新索引只保留 sessionId、cliSessionId、cwd、originCwd、title、createdAt、lastActivityAt、lastFocusedAt、model、effort、isArchived、archiveSetAtMs，以及权限模式 permissionMode 和 Desktop 用来核对它的 autoChosenInApp、bypassChosenInApp，并标记 importedFrom=local-1p-code。不继承旧账号远端 MCP 配置、CCR/bridge ID、envScopeId、单个会话的权限放行规则（sessionPermissionUpdates、alwaysAllowedReasons）或认证字段。
+- 归档和取消归档按 `archiveSetAtMs` 选择最近一次操作，即使各副本的 `lastActivityAt` 相同也会同步。归档操作时间相同则保留目标状态。如果所有副本都缺少归档时间，沿用最近活动副本的 `isArchived`。
 - 权限模式取最近活动的那份记录；它没有时，取同一会话其他副本里最近活动且带模式的那份。缺少 autoChosenInApp / bypassChosenInApp 时，Desktop 会把自动和跳过权限确认降回手动，所以三个字段一起复制。
 - Desktop 对 `importedFrom` 已设置且 `resumeConfirmed` 不为 true 的会话，打开时会询问「恢复已导入的会话？」。同一 cliSessionId 只要在任一账号里是原生会话（没有 importedFrom），或者已经确认过，导入的副本就写入 resumeConfirmed=true；只在别处导入、从未确认过的会话仍然询问。
-- 目标里已经是最新的副本不覆盖，但会补两处：之前同步写入、可信却未确认的会话补上 resumeConfirmed；没有权限模式的会话从其他副本补上。记录里的其他字段保持原样。
+- 目标里已经是最近活动的副本时，只更新有较新操作的归档状态，并补全缺失的权限模式及可信会话的 `resumeConfirmed`。同步取消归档时会移除早于该操作或同时写入的终端归档标记。
 - 每个 profile 的 `claude_desktop_config.json` 里，Desktop 按账号保存文件夹默认权限模式（`epitaxyPrefs.epitaxy-folder-permission-mode-v2.<账号>`）、已确认过的模式提示（`epitaxy-perm-mode-acks-v2.<账号>`）和跳过权限确认的开启状态（`bypassPermissionsOptInByAccount`）。同步时把其他账号的这些设置合并到目标账号名下：目标账号自己已有的文件夹设置和明确的「不开启」优先，其余取最近保存的配置；提示确认取并集。组织策略缓存 `bypassPermissionsGateByAccount` 不复制，由 Desktop 重新获取；文件里其他内容不改，有变化时才写入，旧文件先备份。
 - 普通外部项目 cwd 原样保留。userData 内的 scratch-workspaces 同步用户文件，并映射到 LiveDir；其他内部工作目录（如需要单独处理的 git-shadow）明确跳过。外部目录不存在时报告说明，保留仍可阅读的历史。
 - 不读取或合并其他会话系统、VM 磁盘、账号 memory 和调度任务。

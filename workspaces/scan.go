@@ -14,6 +14,18 @@ var uuidPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a
 
 const codeTree = "claude-code-sessions"
 
+type archiveState struct {
+	IsArchived     bool  `json:"isArchived,omitempty"`
+	ArchiveSetAtMs int64 `json:"archiveSetAtMs,omitempty"`
+}
+
+func (state archiveState) apply(row map[string]any) {
+	row["isArchived"] = state.IsArchived
+	if state.ArchiveSetAtMs > 0 {
+		row["archiveSetAtMs"] = state.ArchiveSetAtMs
+	}
+}
+
 type record struct {
 	SessionID      string `json:"sessionId"`
 	CLISessionID   string `json:"cliSessionId"`
@@ -25,7 +37,8 @@ type record struct {
 	Effort         string `json:"effort,omitempty"`
 	Cwd            string `json:"cwd,omitempty"`
 	OriginCwd      string `json:"originCwd,omitempty"`
-	IsArchived     bool   `json:"isArchived,omitempty"`
+	archiveState
+	ArchivedInTerminalAtMs int64 `json:"archivedInTerminalAtMs,omitempty"`
 	// importedFrom and resumeConfirmed say whether Desktop asks before resuming the session.
 	ImportedFrom    string `json:"importedFrom,omitempty"`
 	ResumeConfirmed bool   `json:"resumeConfirmed,omitempty"`
@@ -53,14 +66,16 @@ type inventory struct {
 	trusted map[string]bool
 	// modes is the most recently active record of each session that carries a permission mode.
 	modes map[string]record
-	count int
+	// archives tracks explicit Desktop archive and restore actions independently of activity.
+	archives map[string]archiveState
+	count    int
 }
 
 func newInventory() *inventory {
 	return &inventory{
 		best: make(map[string]candidate), targets: make(map[string]candidate),
 		tombs: make(map[string]bool), ids: make(map[string]string),
-		trusted: make(map[string]bool), modes: make(map[string]record),
+		trusted: make(map[string]bool), modes: make(map[string]record), archives: make(map[string]archiveState),
 	}
 }
 
@@ -173,6 +188,9 @@ func (inv *inventory) scanNamespace(
 		}
 		if existing, ok := inv.best[key]; !ok || row.LastActivityAt > existing.record.LastActivityAt {
 			inv.best[key] = item
+		}
+		if row.ArchiveSetAtMs > inv.archives[key].ArchiveSetAtMs {
+			inv.archives[key] = row.archiveState
 		}
 		if row.ImportedFrom == "" || row.ResumeConfirmed {
 			inv.trusted[key] = true
