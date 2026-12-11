@@ -34,10 +34,12 @@ type Session struct {
 func List(sources []Source) ([]Session, error) {
 	type merged struct {
 		best    candidate
+		archive archiveState
 		present []bool
 	}
 	byKey := map[string]*merged{}
-	deleted := map[string]bool{}
+	deleted := map[string]int64{}
+	ids := map[string]string{}
 	for index, source := range sources {
 		if !validIdentity(source.Identity) {
 			continue
@@ -49,8 +51,13 @@ func List(sources []Source) ([]Session, error) {
 		if err := inv.scan(source, false, &Report{}); err != nil {
 			return nil, err
 		}
-		for key := range inv.tombs {
-			deleted[key] = true
+		for key, stamp := range inv.tombs {
+			mergeTombstone(deleted, key, stamp)
+		}
+		for id, key := range inv.ids {
+			if _, exists := ids[id]; !exists {
+				ids[id] = key
+			}
 		}
 		for key, item := range inv.best {
 			entry := byKey[key]
@@ -60,23 +67,31 @@ func List(sources []Source) ([]Session, error) {
 			} else if item.record.LastActivityAt > entry.best.record.LastActivityAt {
 				entry.best = item
 			}
+			if archive := inv.archives[key]; archive.ArchiveSetAtMs > entry.archive.ArchiveSetAtMs {
+				entry.archive = archive
+			}
 			entry.present[index] = true
 		}
 	}
+	expandTombstones(deleted, ids)
 	sessions := make([]Session, 0, len(byKey))
 	for _, entry := range byKey {
 		record := entry.best.record
-		if deleted[entry.best.kind+"/"+record.SessionID] {
+		if _, wasDeleted := deleted[entry.best.kind+"/"+record.SessionID]; wasDeleted {
 			continue
 		}
 		cwd := record.Cwd
 		if cwd == "" {
 			cwd = record.OriginCwd
 		}
+		archived := record.IsArchived
+		if entry.archive.ArchiveSetAtMs > 0 {
+			archived = entry.archive.IsArchived
+		}
 		session := Session{
 			CLISessionID: record.CLISessionID, Title: record.Title, Cwd: cwd,
 			CreatedAt: millis(record.CreatedAt), LastActivityAt: millis(record.LastActivityAt),
-			Archived: record.IsArchived, Present: entry.present,
+			Archived: archived, Present: entry.present,
 		}
 		session.Issue = sessionIssue(entry.best, cwd)
 		sessions = append(sessions, session)

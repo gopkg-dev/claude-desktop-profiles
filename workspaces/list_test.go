@@ -11,7 +11,9 @@ func TestListMergesSourcesWithoutWriting(t *testing.T) {
 	f := newFixture(t)
 	const sessionC = "local_77777777-7777-4777-8777-777777777777"
 	const cliC = "88888888-8888-4888-8888-888888888888"
-	writeRecord(t, f.source, codeTree, sessionA, cliA, 1_700_000_000_000, map[string]any{"cwd": f.project, "title": "old"})
+	writeRecord(t, f.source, codeTree, sessionA, cliA, 1_700_000_000_000, map[string]any{
+		"cwd": f.project, "title": "old", "isArchived": true, "archiveSetAtMs": 1_700_000_200_000,
+	})
 	writeRecord(t, f.target, codeTree, sessionA, cliA, 1_700_000_100_000, map[string]any{"cwd": f.project, "title": "new"})
 	writeTestFile(t, filepath.Join(f.source.TranscriptRoot, "slug", cliA+".jsonl"), "transcript")
 	writeRecord(t, f.source, codeTree, sessionB, cliB, 1_700_000_200_000, map[string]any{"cwd": f.project})
@@ -31,7 +33,7 @@ func TestListMergesSourcesWithoutWriting(t *testing.T) {
 		!sessions[0].Present[0] || sessions[0].Present[1] {
 		t.Fatalf("missing transcript session = %+v", sessions[0])
 	}
-	if sessions[1].CLISessionID != cliA || sessions[1].Title != "new" || sessions[1].Issue != "" ||
+	if sessions[1].CLISessionID != cliA || sessions[1].Title != "new" || sessions[1].Issue != "" || !sessions[1].Archived ||
 		!sessions[1].Present[0] || !sessions[1].Present[1] || sessions[1].LastActivityAt.UnixMilli() != 1_700_000_100_000 {
 		t.Fatalf("shared session = %+v", sessions[1])
 	}
