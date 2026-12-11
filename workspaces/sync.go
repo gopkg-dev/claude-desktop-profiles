@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -51,6 +52,7 @@ func syncOffline(sources []Source, target Source, backupRoot string) (Report, er
 			return report, err
 		}
 	}
+	expandTombstones(inv.tombs, inv.ids)
 	tx, err := newTransaction(target.Dir, backupRoot)
 	if err != nil {
 		return report, err
@@ -67,28 +69,33 @@ func syncOffline(sources []Source, target Source, backupRoot string) (Report, er
 		keys = append(keys, key)
 	}
 	sort.Strings(keys)
+	destinations, err := planCodeImports(tx, inv, keys, target, &report)
+	if err != nil {
+		return report, err
+	}
 	for _, key := range keys {
 		item := inv.best[key]
-		existing, hasTarget := inv.targets[key]
-		if inv.tombs[item.kind+"/"+item.record.SessionID] ||
-			(hasTarget && inv.tombs[item.kind+"/"+existing.record.SessionID]) {
+		destination, present := destinations[key]
+		if !present {
 			continue
 		}
 		archive, hasArchive := inv.archives[key]
 		if item.target {
-			if err := repairTarget(tx, item, target, inv.trusted[key], inv.modes[key], archive, &report); err != nil {
+			layout := inv.layoutFields(key, item, target, item.record.Cwd, destinations)
+			if err := repairTarget(tx, item, target, inv.trusted[key], inv.modes[key], archive, layout, &report); err != nil {
 				return report, err
 			}
+			continue
+		}
+		if destination.importCwd == "" {
 			continue
 		}
 		if hasArchive {
 			item.record.archiveState = archive
 		}
-		id := item.record.SessionID
-		if hasTarget {
-			id = existing.record.SessionID
-		}
-		err = importCode(tx, item, target, id, hasTarget, inv.trusted[key], inv.modes[key], &report)
+		layout := inv.layoutFields(key, item, target, destination.importCwd, destinations)
+		_, hasTarget := inv.targets[key]
+		err = importCode(tx, item, target, destination, hasTarget, inv.trusted[key], inv.modes[key], layout, &report)
 		if err != nil {
 			return report, err
 		}
@@ -97,6 +104,50 @@ func syncOffline(sources []Source, target Source, backupRoot string) (Report, er
 		return report, err
 	}
 	return report, nil
+}
+
+type codeDestination struct {
+	id        string
+	importCwd string
+}
+
+// Resolve destinations before writing children, so a parent can be mapped to
+// an existing target record or a verified import regardless of sort order.
+func planCodeImports(tx *transaction, inv *inventory, keys []string, target Source, report *Report) (map[string]codeDestination, error) {
+	destinations := make(map[string]codeDestination)
+	for _, key := range keys {
+		item := inv.best[key]
+		if _, deleted := inv.tombs[item.kind+"/"+item.record.SessionID]; deleted {
+			continue
+		}
+		if existing, hasTarget := inv.targets[key]; hasTarget {
+			destinations[key] = codeDestination{id: existing.record.SessionID}
+		}
+		if item.target {
+			continue
+		}
+		// The accounts share CLI transcripts. Only index records with a usable
+		// local transcript and working directory can be newly imported.
+		if _, err := findTranscript(target.TranscriptRoot, item.record.CLISessionID); errors.Is(err, os.ErrNotExist) {
+			report.skip("code_transcript_missing")
+			continue
+		} else if err != nil {
+			return nil, err
+		}
+		cwd, supported, err := codeWorkspace(tx, item, target, report)
+		if err != nil {
+			return nil, err
+		}
+		if supported {
+			destination := destinations[key]
+			if destination.id == "" {
+				destination.id = item.record.SessionID
+			}
+			destination.importCwd = cwd
+			destinations[key] = destination
+		}
+	}
+	return destinations, nil
 }
 
 func applyTombstones(tx *transaction, inv *inventory, target Source, report *Report) error {
@@ -114,7 +165,11 @@ func applyTombstones(tx *transaction, inv *inventory, target Source, report *Rep
 		}
 		rel, _ := filepath.Rel(target.Dir, namespace)
 		marker := filepath.Join(rel, "deleted_"+strings.TrimPrefix(id, "local_"))
-		if err := tx.put(marker, nil); err != nil {
+		var data []byte
+		if stamp := inv.tombs[key]; stamp > 0 {
+			data = strconv.AppendInt(nil, stamp, 10)
+		}
+		if err := tx.put(marker, data); err != nil {
 			return err
 		}
 		for _, path := range namespaces(target, kind) {
@@ -138,37 +193,24 @@ func importCode(
 	tx *transaction,
 	item candidate,
 	target Source,
-	id string,
+	destination codeDestination,
 	updating, trusted bool,
 	mode record,
+	layout map[string]any,
 	report *Report,
 ) error {
-	// Code uses the user's common CLI project transcripts. No account .claude
-	// directory or credential file is copied into the target profile.
-	_, err := findTranscript(target.TranscriptRoot, item.record.CLISessionID)
-	if errors.Is(err, os.ErrNotExist) {
-		report.skip("code_transcript_missing")
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	cwd, supported, err := codeWorkspace(tx, item, target, report)
-	if err != nil {
-		return err
-	}
-	if !supported {
-		return nil
-	}
 	namespace, err := targetNamespace(target, codeTree)
 	if err != nil {
 		return err
 	}
 	row := map[string]any{
-		"sessionId": id, "cliSessionId": item.record.CLISessionID,
-		"cwd": cwd, "originCwd": cwd, "title": item.record.Title,
+		"sessionId": destination.id, "cliSessionId": item.record.CLISessionID,
+		"cwd": destination.importCwd, "title": item.record.Title,
 		"createdAt": item.record.CreatedAt, "lastActivityAt": item.record.LastActivityAt,
-		"importedFrom": "local-1p-code",
+		"importedFrom": sharedCodeImport,
+	}
+	for key, value := range layout {
+		row[key] = value
 	}
 	item.record.archiveState.apply(row)
 	if item.record.LastFocusedAt > 0 {
@@ -192,7 +234,7 @@ func importCode(
 	if trusted {
 		row["resumeConfirmed"] = true
 	}
-	rel, _ := filepath.Rel(target.Dir, filepath.Join(namespace, id+".json"))
+	rel, _ := filepath.Rel(target.Dir, filepath.Join(namespace, destination.id+".json"))
 	if err := putJSON(tx, rel, row); err != nil {
 		return err
 	}

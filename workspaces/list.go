@@ -38,7 +38,8 @@ func List(sources []Source) ([]Session, error) {
 		present []bool
 	}
 	byKey := map[string]*merged{}
-	deleted := map[string]bool{}
+	deleted := map[string]int64{}
+	ids := map[string]string{}
 	for index, source := range sources {
 		if !validIdentity(source.Identity) {
 			continue
@@ -50,8 +51,13 @@ func List(sources []Source) ([]Session, error) {
 		if err := inv.scan(source, false, &Report{}); err != nil {
 			return nil, err
 		}
-		for key := range inv.tombs {
-			deleted[key] = true
+		for key, stamp := range inv.tombs {
+			mergeTombstone(deleted, key, stamp)
+		}
+		for id, key := range inv.ids {
+			if _, exists := ids[id]; !exists {
+				ids[id] = key
+			}
 		}
 		for key, item := range inv.best {
 			entry := byKey[key]
@@ -67,10 +73,11 @@ func List(sources []Source) ([]Session, error) {
 			entry.present[index] = true
 		}
 	}
+	expandTombstones(deleted, ids)
 	sessions := make([]Session, 0, len(byKey))
 	for _, entry := range byKey {
 		record := entry.best.record
-		if deleted[entry.best.kind+"/"+record.SessionID] {
+		if _, wasDeleted := deleted[entry.best.kind+"/"+record.SessionID]; wasDeleted {
 			continue
 		}
 		cwd := record.Cwd

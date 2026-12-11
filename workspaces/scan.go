@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -37,6 +38,7 @@ type record struct {
 	Effort         string `json:"effort,omitempty"`
 	Cwd            string `json:"cwd,omitempty"`
 	OriginCwd      string `json:"originCwd,omitempty"`
+	sessionLineage
 	archiveState
 	ArchivedInTerminalAtMs int64 `json:"archivedInTerminalAtMs,omitempty"`
 	// importedFrom and resumeConfirmed say whether Desktop asks before resuming the session.
@@ -60,7 +62,7 @@ type candidate struct {
 type inventory struct {
 	best    map[string]candidate
 	targets map[string]candidate
-	tombs   map[string]bool
+	tombs   map[string]int64
 	ids     map[string]string
 	// trusted marks sessions the user created or already agreed to resume under one of their accounts.
 	trusted map[string]bool
@@ -68,14 +70,17 @@ type inventory struct {
 	modes map[string]record
 	// archives tracks explicit Desktop archive and restore actions independently of activity.
 	archives map[string]archiveState
+	origins  map[sessionFolder]candidate
+	lineages map[string]lineageCandidate
 	count    int
 }
 
 func newInventory() *inventory {
 	return &inventory{
 		best: make(map[string]candidate), targets: make(map[string]candidate),
-		tombs: make(map[string]bool), ids: make(map[string]string),
+		tombs: make(map[string]int64), ids: make(map[string]string),
 		trusted: make(map[string]bool), modes: make(map[string]record), archives: make(map[string]archiveState),
+		origins: make(map[sessionFolder]candidate), lineages: make(map[string]lineageCandidate),
 	}
 }
 
@@ -146,10 +151,18 @@ func (inv *inventory) scanNamespace(
 		if strings.HasPrefix(name, "deleted_") {
 			id := strings.TrimPrefix(strings.TrimPrefix(name, "deleted_"), "local_")
 			if uuidPattern.MatchString(id) {
-				if entry.Type()&os.ModeSymlink != 0 {
+				if !entry.Type().IsRegular() {
 					return ErrUnsafePath
 				}
-				inv.tombs[kind+"/local_"+id] = true
+				data, err := readBounded(filepath.Join(namespace, name), 64)
+				if err != nil && !errors.Is(err, ErrLimit) {
+					return err
+				}
+				stamp, parseErr := strconv.ParseInt(strings.TrimSpace(string(data)), 10, 64)
+				if parseErr != nil {
+					stamp = 0
+				}
+				mergeTombstone(inv.tombs, kind+"/local_"+id, stamp)
 			}
 			continue
 		}
@@ -191,6 +204,18 @@ func (inv *inventory) scanNamespace(
 		}
 		if row.ArchiveSetAtMs > inv.archives[key].ArchiveSetAtMs {
 			inv.archives[key] = row.archiveState
+		}
+		if validFolder(row.OriginCwd) && row.OriginCwd != row.Cwd {
+			folder := sessionFolder{key: key, cwd: row.Cwd}
+			if existing, ok := inv.origins[folder]; !ok || row.LastActivityAt > existing.record.LastActivityAt {
+				inv.origins[folder] = item
+			}
+		}
+		if row.sessionLineage.present() {
+			link := lineageCandidate{lineage: row.sessionLineage, activity: row.LastActivityAt, active: source.Dir == source.LiveDir}
+			if existing, ok := inv.lineages[key]; !ok || link.newerThan(existing) {
+				inv.lineages[key] = link
+			}
 		}
 		if row.ImportedFrom == "" || row.ResumeConfirmed {
 			inv.trusted[key] = true

@@ -36,15 +36,15 @@ func permissionFields(row record) map[string]any {
 	return fields
 }
 
-// repairTarget updates permission and resume fields or applies a newer archive action to the most recently active copy.
-func repairTarget(tx *transaction, item candidate, target Source, trusted bool, mode record, archive archiveState, report *Report) error {
+// repairTarget applies field-level updates to the most recently active copy.
+func repairTarget(tx *transaction, item candidate, target Source, trusted bool, mode record, archive archiveState, layout map[string]any, report *Report) error {
 	confirm := trusted && item.record.ImportedFrom != "" && !item.record.ResumeConfirmed
 	updateArchive := archive.ArchiveSetAtMs > max(0, item.record.ArchiveSetAtMs)
 	fields := map[string]any{}
 	if item.record.PermissionMode == "" {
 		fields = permissionFields(mode)
 	}
-	if !updateArchive && !confirm && len(fields) == 0 {
+	if !updateArchive && !confirm && len(fields) == 0 && len(layout) == 0 {
 		return nil
 	}
 	data, err := readBounded(item.indexPath, maxIndexBytes)
@@ -68,6 +68,13 @@ func repairTarget(tx *transaction, item candidate, target Source, trusted bool, 
 	}
 	for key, value := range fields {
 		row[key] = value
+	}
+	for key, value := range layout {
+		if value == nil {
+			delete(row, key)
+		} else {
+			row[key] = value
+		}
 	}
 	rel, err := filepath.Rel(target.Dir, item.indexPath)
 	if err != nil {
