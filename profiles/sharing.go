@@ -103,9 +103,10 @@ func (m *Manager) syncWorkspacesStopped(s *manifest, targetID string) (workspace
 	if reason != "" {
 		return report, ErrSessionOrganization
 	}
+	switching := targetID != s.ActiveID
 	sources := make([]workspaces.Source, 0, len(s.Profiles)-1)
 	for _, p := range s.Profiles {
-		if p.ID == targetID {
+		if p.ID == targetID || (switching && p.ID != s.ActiveID) {
 			continue
 		}
 		source, reason, sourceErr := m.workspaceSource(s, p.ID)
@@ -126,11 +127,15 @@ func (m *Manager) syncWorkspacesStopped(s *manifest, targetID string) (workspace
 	if err != nil {
 		return report, err
 	}
-	syncer := m.workspaceSync
-	if syncer == nil {
-		syncer = workspaces.Sync
+	var result workspaces.Report
+	switch {
+	case m.workspaceSync != nil:
+		result, err = m.workspaceSync(sources, target, backupRoot)
+	case switching:
+		result, err = workspaces.SyncFrom(sources[0], target, backupRoot)
+	default:
+		result, err = workspaces.Sync(sources, target, backupRoot)
 	}
-	result, err := syncer(sources, target, backupRoot)
 	if result.Reasons == nil {
 		result.Reasons = make(map[string]int)
 	}

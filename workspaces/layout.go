@@ -70,7 +70,7 @@ func (inv *inventory) layoutFields(key string, item candidate, target Source, cw
 		fields["originCwd"] = origin
 	}
 	preferred := inv.lineages[key]
-	if preferred.active || (repair && !lineage.present()) {
+	if inv.outgoing == "" && (preferred.active || (repair && !lineage.present())) {
 		lineage = preferred.lineage
 	} else if item.target {
 		return fields

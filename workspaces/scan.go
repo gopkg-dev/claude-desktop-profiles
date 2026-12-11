@@ -31,6 +31,7 @@ type record struct {
 	SessionID      string `json:"sessionId"`
 	CLISessionID   string `json:"cliSessionId"`
 	Title          string `json:"title,omitempty"`
+	TitleSetAtMs   int64  `json:"titleSetAtMs,omitempty"`
 	CreatedAt      int64  `json:"createdAt"`
 	LastActivityAt int64  `json:"lastActivityAt"`
 	LastFocusedAt  int64  `json:"lastFocusedAt,omitempty"`
@@ -60,10 +61,13 @@ type candidate struct {
 }
 
 type inventory struct {
-	best    map[string]candidate
-	targets map[string]candidate
-	tombs   map[string]int64
-	ids     map[string]string
+	outgoing    string
+	best        map[string]candidate
+	targets     map[string]candidate
+	tombs       map[string]int64
+	targetTombs map[string]int64
+	ids         map[string]string
+	seenAliases aliasHistory
 	// trusted marks sessions the user created or already agreed to resume under one of their accounts.
 	trusted map[string]bool
 	// modes is the most recently active record of each session that carries a permission mode.
@@ -78,8 +82,9 @@ type inventory struct {
 func newInventory() *inventory {
 	return &inventory{
 		best: make(map[string]candidate), targets: make(map[string]candidate),
-		tombs: make(map[string]int64), ids: make(map[string]string),
-		trusted: make(map[string]bool), modes: make(map[string]record), archives: make(map[string]archiveState),
+		tombs: make(map[string]int64), ids: make(map[string]string), targetTombs: make(map[string]int64),
+		seenAliases: make(aliasHistory),
+		trusted:     make(map[string]bool), modes: make(map[string]record), archives: make(map[string]archiveState),
 		origins: make(map[sessionFolder]candidate), lineages: make(map[string]lineageCandidate),
 	}
 }
@@ -162,7 +167,11 @@ func (inv *inventory) scanNamespace(
 				if parseErr != nil {
 					stamp = 0
 				}
-				mergeTombstone(inv.tombs, kind+"/local_"+id, stamp)
+				tombs := inv.tombs
+				if inv.outgoing != "" && isTarget {
+					tombs = inv.targetTombs
+				}
+				mergeTombstone(tombs, kind+"/local_"+id, stamp)
 			}
 			continue
 		}
@@ -191,6 +200,9 @@ func (inv *inventory) scanNamespace(
 			continue
 		}
 		inv.ids[idKey] = key
+		if inv.outgoing != "" {
+			inv.seenAliases.remember(source.Identity, idKey, row.CLISessionID)
+		}
 		item := candidate{
 			source: source, kind: kind, namespace: namespace, indexPath: path, record: row, target: isTarget,
 		}
@@ -199,7 +211,8 @@ func (inv *inventory) scanNamespace(
 				inv.targets[key] = item
 			}
 		}
-		if existing, ok := inv.best[key]; !ok || row.LastActivityAt > existing.record.LastActivityAt {
+		if existing, ok := inv.best[key]; !ok || row.LastActivityAt > existing.record.LastActivityAt ||
+			(source.Dir == inv.outgoing && existing.target) {
 			inv.best[key] = item
 		}
 		if row.ArchiveSetAtMs > inv.archives[key].ArchiveSetAtMs {

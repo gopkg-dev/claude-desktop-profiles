@@ -411,6 +411,43 @@ func TestSyncSessionsImportsRealCodeIndexWithoutChangingLogin(t *testing.T) {
 		readText(t, filepath.Join(m.paths.LiveDir, "config.json")) != beforeLogin {
 		t.Fatal("import changed source or target login")
 	}
+	current, err := m.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := current.ActiveID
+	if err := m.Switch(context.Background(), a); err != nil {
+		t.Fatal(err)
+	}
+	// A's legacy archive action does not change lastActivityAt. B can have a
+	// newer index from an earlier period with sharing paused.
+	row["isArchived"] = true
+	row["title"] = "Current source title"
+	aIndex := filepath.Join(m.paths.LiveDir, "claude-code-sessions", accountA, orgA, sessionID+".json")
+	if err := writeJSON(aIndex, row); err != nil {
+		t.Fatal(err)
+	}
+	bIndex := filepath.Join(m.profileDir(b), "claude-code-sessions", accountB, orgB, sessionID+".json")
+	row["isArchived"] = false
+	row["lastActivityAt"] = 30
+	row["title"] = "Stale target title"
+	row["envScopeId"] = "target-local-environment"
+	if err := writeJSON(bIndex, row); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Switch(context.Background(), b); err != nil {
+		t.Fatal(err)
+	}
+	var actual map[string]any
+	if err := readJSON(targetIndex, &actual); err != nil {
+		t.Fatal(err)
+	}
+	if actual["isArchived"] != true || actual["title"] != "Current source title" || actual["envScopeId"] != "target-local-environment" {
+		t.Fatalf("switch did not apply A's portable state to B: %v", actual)
+	}
+	if readText(t, filepath.Join(m.paths.LiveDir, "config.json")) != beforeLogin {
+		t.Fatal("directional sync changed target login")
+	}
 }
 
 func TestResumeSharingSkipsMergeOnlyWhileTheSameAccountStayedActive(t *testing.T) {

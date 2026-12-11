@@ -15,7 +15,23 @@ import (
 // files are moved to backupRoot before replacement. TranscriptRoot is a projects
 // directory, not a home directory. Sources should exclude target.
 func Sync(sources []Source, target Source, backupRoot string) (Report, error) {
-	report, err := syncOffline(sources, target, backupRoot)
+	return sync(sources, target, backupRoot, "")
+}
+
+// SyncFrom applies the outgoing profile's portable session state to the target
+// before a switch. Sessions unique to the target keep their state.
+func SyncFrom(source, target Source, backupRoot string) (Report, error) {
+	if !validIdentity(source.Identity) {
+		return Report{}, ErrInvalidIdentity
+	}
+	if source.Dir == target.Dir {
+		return Report{}, ErrUnsafePath
+	}
+	return sync([]Source{source}, target, backupRoot, source.Dir)
+}
+
+func sync(sources []Source, target Source, backupRoot, outgoing string) (Report, error) {
+	report, err := syncOffline(sources, target, backupRoot, outgoing)
 	if err != nil {
 		report.CodeCopied, report.CodeUpdated = 0, 0
 		report.Tombstoned = 0
@@ -23,7 +39,7 @@ func Sync(sources []Source, target Source, backupRoot string) (Report, error) {
 	return report, err
 }
 
-func syncOffline(sources []Source, target Source, backupRoot string) (Report, error) {
+func syncOffline(sources []Source, target Source, backupRoot, outgoing string) (Report, error) {
 	report := Report{Reasons: make(map[string]int)}
 	if !validIdentity(target.Identity) {
 		return report, ErrInvalidIdentity
@@ -32,6 +48,7 @@ func syncOffline(sources []Source, target Source, backupRoot string) (Report, er
 		return report, err
 	}
 	inv := newInventory()
+	inv.outgoing = outgoing
 	if err := inv.scan(target, true, &report); err != nil {
 		return report, err
 	}
@@ -51,6 +68,15 @@ func syncOffline(sources []Source, target Source, backupRoot string) (Report, er
 		if err := inv.scan(source, false, &report); err != nil {
 			return report, err
 		}
+	}
+	var history aliasHistory
+	if outgoing != "" {
+		var err error
+		history, err = inv.loadAliasHistory(target)
+		if err != nil {
+			return report, err
+		}
+		history.addTranscriptTombstones(inv.tombs, inv.ids, sources[0].Identity)
 	}
 	expandTombstones(inv.tombs, inv.ids)
 	tx, err := newTransaction(target.Dir, backupRoot)
@@ -73,6 +99,19 @@ func syncOffline(sources []Source, target Source, backupRoot string) (Report, er
 	if err != nil {
 		return report, err
 	}
+	if outgoing != "" {
+		for key, destination := range destinations {
+			if destination.importCwd != "" {
+				history.remember(target.Identity, destination.id, inv.best[key].record.CLISessionID)
+			}
+		}
+		if err := restoreTargetSessions(tx, inv, target, destinations, history); err != nil {
+			return report, err
+		}
+		if err := history.save(tx, target); err != nil {
+			return report, err
+		}
+	}
 	for _, key := range keys {
 		item := inv.best[key]
 		destination, present := destinations[key]
@@ -81,6 +120,9 @@ func syncOffline(sources []Source, target Source, backupRoot string) (Report, er
 		}
 		archive, hasArchive := inv.archives[key]
 		if item.target {
+			if outgoing != "" {
+				continue
+			}
 			layout := inv.layoutFields(key, item, target, item.record.Cwd, destinations)
 			if err := repairTarget(tx, item, target, inv.trusted[key], inv.modes[key], archive, layout, &report); err != nil {
 				return report, err
@@ -90,12 +132,12 @@ func syncOffline(sources []Source, target Source, backupRoot string) (Report, er
 		if destination.importCwd == "" {
 			continue
 		}
-		if hasArchive {
+		if hasArchive && outgoing == "" {
 			item.record.archiveState = archive
 		}
 		layout := inv.layoutFields(key, item, target, destination.importCwd, destinations)
-		_, hasTarget := inv.targets[key]
-		err = importCode(tx, item, target, destination, hasTarget, inv.trusted[key], inv.modes[key], layout, &report)
+		existing := inv.targets[key]
+		err = importCode(tx, item, target, destination, existing, inv.trusted[key], inv.modes[key], layout, outgoing != "", &report)
 		if err != nil {
 			return report, err
 		}
@@ -194,9 +236,11 @@ func importCode(
 	item candidate,
 	target Source,
 	destination codeDestination,
-	updating, trusted bool,
+	existing candidate,
+	trusted bool,
 	mode record,
 	layout map[string]any,
+	directional bool,
 	report *Report,
 ) error {
 	namespace, err := targetNamespace(target, codeTree)
@@ -213,6 +257,12 @@ func importCode(
 		row[key] = value
 	}
 	item.record.archiveState.apply(row)
+	if directional && item.record.TitleSetAtMs > 0 {
+		row["titleSetAtMs"] = item.record.TitleSetAtMs
+	}
+	if directional && item.record.ArchivedInTerminalAtMs > 0 {
+		row["archivedInTerminalAtMs"] = item.record.ArchivedInTerminalAtMs
+	}
 	if item.record.LastFocusedAt > 0 {
 		row["lastFocusedAt"] = item.record.LastFocusedAt
 	}
@@ -235,10 +285,17 @@ func importCode(
 		row["resumeConfirmed"] = true
 	}
 	rel, _ := filepath.Rel(target.Dir, filepath.Join(namespace, destination.id+".json"))
-	if err := putJSON(tx, rel, row); err != nil {
-		return err
+	if directional && existing.target {
+		changed, err := replacePortableFields(tx, rel, existing, row)
+		if err != nil || !changed {
+			return err
+		}
+	} else {
+		if err := putJSON(tx, rel, row); err != nil {
+			return err
+		}
 	}
-	if updating {
+	if existing.target {
 		report.CodeUpdated++
 	} else {
 		report.CodeCopied++
