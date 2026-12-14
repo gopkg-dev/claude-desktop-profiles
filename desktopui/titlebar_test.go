@@ -16,6 +16,21 @@ func rightEdge(v *nsgotest.View) float32 {
 	return x
 }
 
+// checkTitleBarStatus fails unless the title bar's status shows whole and its buttons end inside a window
+// width points wide: the app's name is what gives way.
+func checkTitleBarStatus(t *testing.T, application *nsgotest.App, width float32) {
+	t.Helper()
+	status := application.Find("id:title-status")
+	for _, part := range status.Children {
+		if rightEdge(part) > rightEdge(status)+0.5 {
+			t.Fatalf("title bar status %q is cut at %.0f; it needs %.0f", part.Text, rightEdge(status), rightEdge(part))
+		}
+	}
+	if edge := rightEdge(application.Find("id:open-settings")); edge > width-8 {
+		t.Fatalf("settings button ends at %.0f, past the %.0f-point window", edge, width)
+	}
+}
+
 func TestTitleBarFitsAtTheMinimumWidth(t *testing.T) {
 	application := startPages(t, pageFixture(), false)
 	limits := mainWindowConstraints()

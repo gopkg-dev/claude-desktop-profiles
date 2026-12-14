@@ -129,11 +129,12 @@ func (a *app) mainTitleBar(cx *core.Scope) core.Node {
 	return titleBar(cx,
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1,
 			MinWidth: core.Pt(0)}, Children: []core.Node{
-			// The title gives way before the buttons do, should the window ever be narrower than it fits.
+			// When the row runs short, as a refresh's failures lengthen the status, the app's name gives way:
+			// the status says what happened and the buttons act on it, so both stay whole.
 			core.Text{Content: "Claude Desktop Profiles", MaxLines: 1, Style: core.Style{FontSize: 13,
-				FontWeight: core.FontWeightSemibold, Color: t.Text(), FlexShrink: core.Shrink(0.2), MinWidth: core.Pt(0)}},
+				FontWeight: core.FontWeightSemibold, Color: t.Text(), FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}},
 			core.View{TestID: "title-status", Tooltip: hoverHint(a.status.Get(), ui.ColorsOf(cx)),
-				Style:    core.Style{Direction: core.Row, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1), Overflow: core.Hidden},
+				Style:    core.Style{Direction: core.Row, FlexShrink: core.NoShrink},
 				Children: sub},
 		}},
 		glassCapsule(cx,
