@@ -34,6 +34,7 @@ type Session struct {
 func List(sources []Source) ([]Session, error) {
 	type merged struct {
 		best    candidate
+		archive archiveState
 		present []bool
 	}
 	byKey := map[string]*merged{}
@@ -60,6 +61,9 @@ func List(sources []Source) ([]Session, error) {
 			} else if item.record.LastActivityAt > entry.best.record.LastActivityAt {
 				entry.best = item
 			}
+			if archive := inv.archives[key]; archive.ArchiveSetAtMs > entry.archive.ArchiveSetAtMs {
+				entry.archive = archive
+			}
 			entry.present[index] = true
 		}
 	}
@@ -73,10 +77,14 @@ func List(sources []Source) ([]Session, error) {
 		if cwd == "" {
 			cwd = record.OriginCwd
 		}
+		archived := record.IsArchived
+		if entry.archive.ArchiveSetAtMs > 0 {
+			archived = entry.archive.IsArchived
+		}
 		session := Session{
 			CLISessionID: record.CLISessionID, Title: record.Title, Cwd: cwd,
 			CreatedAt: millis(record.CreatedAt), LastActivityAt: millis(record.LastActivityAt),
-			Archived: record.IsArchived, Present: entry.present,
+			Archived: archived, Present: entry.present,
 		}
 		session.Issue = sessionIssue(entry.best, cwd)
 		sessions = append(sessions, session)

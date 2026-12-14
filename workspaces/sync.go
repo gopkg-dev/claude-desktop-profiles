@@ -74,17 +74,17 @@ func syncOffline(sources []Source, target Source, backupRoot string) (Report, er
 			(hasTarget && inv.tombs[item.kind+"/"+existing.record.SessionID]) {
 			continue
 		}
+		archive, hasArchive := inv.archives[key]
 		if item.target {
-			if err := repairTarget(tx, item, target, inv.trusted[key], inv.modes[key], &report); err != nil {
+			if err := repairTarget(tx, item, target, inv.trusted[key], inv.modes[key], archive, &report); err != nil {
 				return report, err
 			}
 			continue
 		}
-		id := item.record.SessionID
-		if hasTarget {
-			id = existing.record.SessionID
+		if hasArchive {
+			item.record.archiveState = archive
 		}
-		err = importCode(tx, item, target, id, hasTarget, inv.trusted[key], inv.modes[key], &report)
+		err = importCode(tx, item, target, existing, inv.trusted[key], inv.modes[key], &report)
 		if err != nil {
 			return report, err
 		}
@@ -134,17 +134,25 @@ func importCode(
 	tx *transaction,
 	item candidate,
 	target Source,
-	id string,
-	updating, trusted bool,
+	existing candidate,
+	trusted bool,
 	mode record,
 	report *Report,
 ) error {
+	// A skipped import can still carry a newer archive action. Do not
+	// transfer permissions or resume confirmation from an unverified copy.
+	archiveOnly := func() error {
+		if !existing.target {
+			return nil
+		}
+		return repairTarget(tx, existing, target, false, record{}, item.record.archiveState, report)
+	}
 	// Code uses the user's common CLI project transcripts. No account .claude
 	// directory or credential file is copied into the target profile.
 	_, err := findTranscript(target.TranscriptRoot, item.record.CLISessionID)
 	if errors.Is(err, os.ErrNotExist) {
 		report.skip("code_transcript_missing")
-		return nil
+		return archiveOnly()
 	}
 	if err != nil {
 		return err
@@ -154,18 +162,23 @@ func importCode(
 		return err
 	}
 	if !supported {
-		return nil
+		return archiveOnly()
 	}
 	namespace, err := targetNamespace(target, codeTree)
 	if err != nil {
 		return err
 	}
+	id := item.record.SessionID
+	if existing.target {
+		id = existing.record.SessionID
+	}
 	row := map[string]any{
 		"sessionId": id, "cliSessionId": item.record.CLISessionID,
 		"cwd": cwd, "originCwd": cwd, "title": item.record.Title,
 		"createdAt": item.record.CreatedAt, "lastActivityAt": item.record.LastActivityAt,
-		"isArchived": item.record.IsArchived, "importedFrom": "local-1p-code",
+		"importedFrom": "local-1p-code",
 	}
+	item.record.archiveState.apply(row)
 	if item.record.LastFocusedAt > 0 {
 		row["lastFocusedAt"] = item.record.LastFocusedAt
 	}
@@ -191,7 +204,7 @@ func importCode(
 	if err := putJSON(tx, rel, row); err != nil {
 		return err
 	}
-	if updating {
+	if existing.target {
 		report.CodeUpdated++
 	} else {
 		report.CodeCopied++
