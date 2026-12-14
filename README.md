@@ -58,7 +58,7 @@ The detailed docs are in Chinese:
 
 ## Building from source
 
-You need macOS, Go 1.27.3 and the Xcode Command Line Tools. Go and [NSGo](https://github.com/nsgo-dev/nsgo) fetch everything else on the first build.
+You need macOS, Go 1.27.5 and the Xcode Command Line Tools. Go and [NSGo](https://github.com/nsgo-dev/nsgo) fetch everything else on the first build.
 
 ```sh
 make dev          # development mode with hot reload (same as go tool nsgo dev)

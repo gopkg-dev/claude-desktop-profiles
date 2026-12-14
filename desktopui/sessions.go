@@ -218,7 +218,7 @@ func (a *app) sessionSearch(cx *core.Scope) core.Node {
 		Padding: core.Edges{Left: 9, Right: 8}, CornerRadius: 8, Background: t.Fill()}, Children: []core.Node{
 		ui.Icon(lucide.Search, 13, ui.Fixed(t.Tertiary())),
 		core.Input{Value: a.sessionQuery.Get, OnChange: a.sessionQuery.Set, Placeholder: "搜索标题或工作目录",
-			Label: "搜索会话", TestID: "session-search", Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0),
+			Label: "搜索会话", TestID: "session-search", Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0),
 				Height: core.Pt(28), FontSize: 13, Color: t.Text(), PlaceholderColor: t.Tertiary(),
 				CaretColor: t.Accent(), SelectionColor: cx.Palette().Selection}},
 	}}
@@ -307,7 +307,7 @@ func (a *app) sessionSummary(cx *core.Scope, page *sessionPage) core.Node {
 	}
 	head := core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10,
 		Padding: core.Symmetric(12, 14)}, Children: []core.Node{
-		core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), Gap: 3}, Children: text},
+		core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 3}, Children: text},
 		sync,
 	}}
 	children := []core.Node{head}
@@ -395,7 +395,7 @@ func (a *app) accountStack(cx *core.Scope, accounts []profiles.SessionAccount, s
 	if len(missing) > 0 {
 		hint = "未同步到：" + strings.Join(missing, "、")
 	}
-	return withHint(cx, hint, core.View{Style: core.Style{Direction: core.Row, FlexShrink: 0}, Children: children})
+	return withHint(cx, hint, core.View{Style: core.Style{Direction: core.Row, FlexShrink: core.NoShrink}, Children: children})
 }
 
 func (a *app) sessionRow(cx *core.Scope, accounts []profiles.SessionAccount, session workspaces.Session) core.Node {
@@ -412,7 +412,7 @@ func (a *app) sessionRow(cx *core.Scope, accounts []profiles.SessionAccount, ses
 	text := []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
 			core.Text{Content: title, MaxLines: 1, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium,
-				Color: t.Text(), FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0)}},
+				Color: t.Text(), FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}},
 			numberLabel(clock, 11, core.FontWeightNormal, t.Tertiary()),
 		}},
 	}
@@ -441,7 +441,7 @@ func (a *app) sessionRow(cx *core.Scope, accounts []profiles.SessionAccount, ses
 		}}
 	return core.View{TestID: "session-" + id, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter,
 		Gap: 10, Padding: core.Edges{Top: 9, Bottom: 9, Left: 14, Right: 8}}, Children: []core.Node{
-		core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), Gap: 3}, Children: text},
+		core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 3}, Children: text},
 		a.accountStack(cx, accounts, session),
 		menu,
 	}}

@@ -13,7 +13,7 @@ const numberVariant = core.FontTabularNums
 
 func label(value string, size core.Points, weight core.FontWeight, color core.Color) core.Node {
 	return core.Text{Content: value, MaxLines: 1, Style: core.Style{FontSize: size, FontWeight: weight, Color: color,
-		MinWidth: core.Pt(0), FlexShrink: 1}}
+		MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)}}
 }
 
 func numberLabel(value string, size core.Points, weight core.FontWeight, color core.Color) core.Node {
@@ -99,7 +99,7 @@ func pillButton(cx *core.Scope, icon func() *core.SVG, text, labelText, testID s
 	}
 	children = append(children, label(text, 12, core.FontWeightSemibold, foreground))
 	return pressable{Label: labelText, TestID: testID, Disabled: disabled, OnPress: press, Style: core.Style{
-		Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Height: core.Pt(26), FlexShrink: 0,
+		Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Height: core.Pt(26), FlexShrink: core.NoShrink,
 		Padding: core.Symmetric(0, 11), CornerRadius: 13, Background: background, Shadows: shadows,
 		Hover: hover, Active: &core.Style{Opacity: core.Alpha(0.85)}}, Children: children}
 }
@@ -122,7 +122,7 @@ func outlineButton(cx *core.Scope, icon func() *core.SVG, text, labelText, testI
 func formButton(cx *core.Scope, text, testID string, color core.Color, disabled bool, press func()) core.Node {
 	t := tonesOf(cx)
 	return pressable{Label: text, TestID: testID, Disabled: disabled, OnPress: press, Style: core.Style{
-		Height: core.Pt(24), Padding: core.Symmetric(0, 11), CornerRadius: 7, FlexShrink: 0,
+		Height: core.Pt(24), Padding: core.Symmetric(0, 11), CornerRadius: 7, FlexShrink: core.NoShrink,
 		AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Background: t.Fill(),
 		Hover: &core.Style{Background: ui.Mix(t.Fill(), t.Text(), 0.06)}, Active: &core.Style{Background: t.Pressed()}},
 		Children: []core.Node{label(text, 13, core.FontWeightNormal, color)}}
@@ -168,7 +168,7 @@ func initial(email string) string {
 
 // avatar is a round gradient with the account's initial.
 func avatar(text string, index int, size core.Points, ring core.Color) core.Node {
-	style := core.Style{Width: core.Pt(size), Height: core.Pt(size), CornerRadius: size / 2, FlexShrink: 0,
+	style := core.Style{Width: core.Pt(size), Height: core.Pt(size), CornerRadius: size / 2, FlexShrink: core.NoShrink,
 		AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gradients: avatarGradient(index)}
 	if ring != 0 {
 		style.BorderWidth, style.BorderColor = 1.5, ring

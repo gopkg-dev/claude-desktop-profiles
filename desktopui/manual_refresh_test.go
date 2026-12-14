@@ -204,8 +204,11 @@ func TestManualRefreshControlsOnCards(t *testing.T) {
 		return strings.Contains(application.Find("id:meta-second").Text, "刷新失败")
 	})
 	application.Find("id:profile-second >> text:20%")
+	application.Find("id:title-status >> text: · 失败 1")
+	checkTitleBarStatus(t, application, 480)
 	application.Screenshot("manual-usage-cards")
 	application.Resize(420, 640)
+	checkTitleBarStatus(t, application, 420)
 	card := application.FindMounted("id:profile-second")
 	cardBounds := manualViewBounds(card)
 	for _, id := range []string{"refresh-usage-second", "folder-second", "archive-second", "switch-second"} {

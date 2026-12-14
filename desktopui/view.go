@@ -33,7 +33,7 @@ func titleBar(cx *core.Scope, children ...core.Node) core.Node {
 		left = 78
 	}
 	return core.View{Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn}, Style: core.Style{
-		Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Height: core.Pt(titleBarHeight), FlexShrink: 0,
+		Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Height: core.Pt(titleBarHeight), FlexShrink: core.NoShrink,
 		Padding: core.Edges{Left: left + 4, Right: 12}}, Children: children}
 }
 
@@ -42,7 +42,7 @@ func glassCapsule(cx *core.Scope, children ...core.Node) core.Node {
 	t := tonesOf(cx)
 	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(32),
 		Padding: core.All(2), CornerRadius: 16, Background: t.Glass(), BorderWidth: 0.5, BorderColor: t.GlassBorder(),
-		Shadows: []core.BoxShadow{ui.Shadow(0, 1, 4, 0, ui.Black(0.08))}, FlexShrink: 0}, Children: children}
+		Shadows: []core.BoxShadow{ui.Shadow(0, 1, 4, 0, ui.Black(0.08))}, FlexShrink: core.NoShrink}, Children: children}
 }
 
 // toolButton is one button inside a glass capsule.
@@ -129,11 +129,12 @@ func (a *app) mainTitleBar(cx *core.Scope) core.Node {
 	return titleBar(cx,
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1,
 			MinWidth: core.Pt(0)}, Children: []core.Node{
-			// The title gives way before the buttons do, should the window ever be narrower than it fits.
+			// When the row runs short, as a refresh's failures lengthen the status, the app's name gives way:
+			// the status says what happened and the buttons act on it, so both stay whole.
 			core.Text{Content: "Claude Desktop Profiles", MaxLines: 1, Style: core.Style{FontSize: 13,
-				FontWeight: core.FontWeightSemibold, Color: t.Text(), FlexShrink: 0.2, MinWidth: core.Pt(0)}},
+				FontWeight: core.FontWeightSemibold, Color: t.Text(), FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}},
 			core.View{TestID: "title-status", Tooltip: hoverHint(a.status.Get(), ui.ColorsOf(cx)),
-				Style:    core.Style{Direction: core.Row, MinWidth: core.Pt(0), FlexShrink: 1, Overflow: core.Hidden},
+				Style:    core.Style{Direction: core.Row, FlexShrink: core.NoShrink},
 				Children: sub},
 		}},
 		glassCapsule(cx,
@@ -178,7 +179,7 @@ func (a *app) banner(cx *core.Scope, title, message string, color, background co
 	t := tonesOf(cx)
 	children := []core.Node{
 		ui.Icon(lucide.TriangleAlert, 14, ui.Fixed(color)),
-		core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), Gap: 2}, Children: []core.Node{
+		core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 2}, Children: []core.Node{
 			label(title, 12, core.FontWeightSemibold, color),
 			core.Text{Content: message, MaxLines: 3, TestID: "notice-message",
 				Style: core.Style{FontSize: 11, Color: t.Secondary(), MinWidth: core.Pt(0)}},
@@ -195,7 +196,7 @@ func (a *app) banner(cx *core.Scope, title, message string, color, background co
 }
 
 func (a *app) accountList(cx *core.Scope) core.Node {
-	return core.Scroll{TestID: "account-scroll", Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinHeight: core.Pt(0)},
+	return core.Scroll{TestID: "account-scroll", Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0)},
 		Children: []core.Node{core.Dynamic(func(cx *core.Scope) core.Node {
 			snapshot := a.snapshot.Get()
 			rows := orderedProfiles(snapshot)
@@ -242,7 +243,7 @@ func (a *app) footer(cx *core.Scope) core.Node {
 			label("立即同步", 12, core.FontWeightMedium, t.Accent()),
 		}}
 	return core.View{TestID: "account-footer", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter,
-		Gap: 6, Height: core.Pt(38), FlexShrink: 0, Padding: core.Symmetric(0, 14), Borders: core.Edges{Top: 0.5},
+		Gap: 6, Height: core.Pt(38), FlexShrink: core.NoShrink, Padding: core.Symmetric(0, 14), Borders: core.Edges{Top: 0.5},
 		BorderColor: t.Line()}, Children: []core.Node{
 		toggle, link, withHint(cx, "合并其他账号的 Code 会话，需重启 Claude Desktop", sync), spacer(),
 		a.exitLabel(cx),

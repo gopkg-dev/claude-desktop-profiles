@@ -1,8 +1,8 @@
 name: NSGo update check
 
-# NSGo has no tagged releases, so Dependabot can't follow it. Once a week this compares the
-# pinned NSGo commit with NSGo's main branch. When main is newer, it tries the upgrade
-# (build, vet and the signing adapter's tests, whose patch matches NSGo's source exactly)
+# Once a week this compares the pinned NSGo version with NSGo's latest release; its main branch
+# carries nightly builds, which are not followed. When a release is newer, it tries the upgrade
+# (build, vet and the signing adapter's tests, which patch and compile NSGo's own source)
 # and opens or updates one issue with the result. Nothing is committed.
 on:
   schedule:
@@ -31,19 +31,19 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Compare the pinned version with NSGo main
+      - name: Compare the pinned version with NSGo's latest release
         id: versions
         run: |
           current="$(go list -m -f '{{.Version}}' "$MODULE")"
-          latest="$(GOFLAGS=-mod=mod go list -m -f '{{.Version}}' "$MODULE@main")"
-          echo "pinned $current, main $latest"
+          # Update is the latest release when it is newer than the pinned version, and empty otherwise.
+          latest="$(GOFLAGS=-mod=mod go list -m -u -f '{{if .Update}}{{.Update.Version}}{{end}}' "$MODULE")"
+          echo "pinned $current, newer release: ${latest:-none}"
           echo "current=$current" >> "$GITHUB_OUTPUT"
           echo "latest=$latest" >> "$GITHUB_OUTPUT"
-          # Pseudo-versions end in the commit hash; the timestamp before it orders them.
-          if [ "$current" = "$latest" ] || [[ "$latest" < "$current" ]]; then
-            echo "newer=false" >> "$GITHUB_OUTPUT"
-          else
+          if [ -n "$latest" ]; then
             echo "newer=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "newer=false" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Try the upgrade
@@ -51,6 +51,9 @@ jobs:
         if: steps.versions.outputs.newer == 'true'
         env:
           LATEST: ${{ steps.versions.outputs.latest }}
+          # setup-go pins its own Go; a release that needs a newer one raises go.mod's go line,
+          # which the steps below must then be allowed to download.
+          GOTOOLCHAIN: auto
         run: |
           run() {
             if out="$("$@" 2>&1)"; then
@@ -86,14 +89,16 @@ jobs:
             verdict="The trial upgrade built, vetted and passed the signing adapter's tests. Native UI tests were not run."
           fi
           {
-            echo "NSGo's main branch has moved past the version this project pins."
+            echo "NSGo has a newer release than the version this project pins."
             echo
             echo "| | Version |"
             echo "| --- | --- |"
             echo "| Pinned | \`$CURRENT\` |"
-            echo "| NSGo main | \`$LATEST\` |"
+            echo "| Latest release | \`$LATEST\` |"
             echo
-            echo "Changes: https://github.com/nsgo-dev/nsgo/compare/${CURRENT##*-}...${LATEST##*-}"
+            echo "Release notes: https://github.com/nsgo-dev/nsgo/releases/tag/$LATEST"
+            echo
+            echo "Changes: https://github.com/nsgo-dev/nsgo/compare/${CURRENT##*-}...$LATEST"
             echo
             echo "$verdict"
             echo

@@ -10,38 +10,92 @@ import (
 	"testing"
 )
 
-func TestDevSigningOccursBeforeWidgetRegistration(t *testing.T) {
-	source := []byte("before\n" + originalDevSigning + "after\n")
-	patched, err := patchDevSource(source)
+// fixtureModule writes a module whose dev build file holds each patched fragment between unrelated code.
+func fixtureModule(t *testing.T, dir string) []byte {
+	t.Helper()
+	source := []byte("before\n" + devSigningPatches[0].original + "between\n" + devSigningPatches[1].original + "after\n")
+	path := filepath.Join(dir, "cmd", "nsgo", "macdev.go")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, source, 0o444); err != nil {
+		t.Fatal(err)
+	}
+	return source
+}
+
+func TestDevSigningCoversRebuildsAndInPlaceUpdates(t *testing.T) {
+	dir := t.TempDir()
+	fixtureModule(t, dir)
+	files, err := patchSources(dir, devSigningPatches)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.HasPrefix(patched, []byte("before\n")) || !bytes.HasSuffix(patched, []byte("after\n")) {
+	patched := files["cmd/nsgo/macdev.go"]
+	if len(files) != 1 || !bytes.HasPrefix(patched, []byte("before\n")) || !bytes.HasSuffix(patched, []byte("after\n")) ||
+		!bytes.Contains(patched, []byte("\nbetween\n")) {
 		t.Fatal("unrelated upstream code changed")
 	}
-	signing := bytes.Index(patched, []byte("if err := signMacApp(ctx, p, app); err != nil {\n\t\t\t\treturn err"))
-	widgets := bytes.Index(patched, []byte("if len(p.Widgets) == 0"))
-	if signing < 0 || widgets <= signing {
-		t.Fatal("dev must finish signing, including failures, before starting an app without widgets")
+	rebuild := bytes.Index(patched, []byte("if err := signMacApp(ctx, p, builtApp); err != nil {\n\t\t*b = macDevBundle{}\n\t\treturn false, err"))
+	widgets := bytes.Index(patched, []byte("if len(p.Widgets) > 0"))
+	if rebuild < 0 || widgets <= rebuild {
+		t.Fatal("a rebuild must finish signing, including failures, before registering widgets")
 	}
-	for _, changed := range [][]byte{[]byte("changed upstream"), append(source, source...), patched} {
-		if _, err := patchDevSource(changed); err == nil {
+	inPlace := bytes.Index(patched, []byte("if p.Sign.Identity != \"\" {\n\t\treturn signMacApp(ctx, p, app)"))
+	adHoc := bytes.Index(patched, []byte(`stage(ctx, "signing")`))
+	if inPlace <= widgets || adHoc <= inPlace {
+		t.Fatal("an in-place update must sign with the identity instead of ad hoc")
+	}
+	for _, changed := range [][]byte{[]byte("changed upstream"), bytes.Repeat(patched, 2), patched} {
+		path := filepath.Join(dir, "cmd", "nsgo", "macdev.go")
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, changed, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := patchSources(dir, devSigningPatches); err == nil {
 			t.Fatal("unknown or already patched upstream must require review")
 		}
+	}
+}
+
+// TestDevSigningMatchesPinnedNSGo applies the patches to the NSGo version go.mod pins and
+// compiles the patched CLI, so an upgrade that moves the patched code fails here, not at `make dev`.
+func TestDevSigningMatchesPinnedNSGo(t *testing.T) {
+	ctx := context.Background()
+	module, err := pinnedModule(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := patchSources(module.Dir, devSigningPatches); err != nil {
+		t.Fatal(err)
+	}
+	if testing.Short() {
+		t.Skip("compiling the patched NSGo CLI")
+	}
+	// The dev tool builds from a patched copy of the module, as GOMODCACHE cannot be overlaid.
+	cache := t.TempDir()
+	fork, err := prepareFork(cache, module)
+	if err != nil {
+		t.Fatal(err)
+	}
+	modfile, cleanup, err := prepareModfile(ctx, cache, filepath.Join(module.Dir, "go.mod"), fork, module.Version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	build := exec.CommandContext(ctx, "go", "build", "-modfile="+modfile, "-o", os.DevNull, upstreamCommand)
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("the patched NSGo CLI does not compile: %v\n%s", err, out)
 	}
 }
 
 func TestDevToolCachePreservesOriginalModuleAndReusesPatchedCopy(t *testing.T) {
 	directory := t.TempDir()
 	upstream := filepath.Join(directory, "upstream")
-	sourcePath := filepath.Join(upstream, "cmd", "nsgo", "dev.go")
-	if err := os.MkdirAll(filepath.Dir(sourcePath), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	source := []byte("before\n" + originalDevSigning + "after\n")
-	if err := os.WriteFile(sourcePath, source, 0o444); err != nil {
-		t.Fatal(err)
-	}
+	source := fixtureModule(t, upstream)
+	sourcePath := filepath.Join(upstream, "cmd", "nsgo", "macdev.go")
 	resource := filepath.Join(upstream, "resource.txt")
 	if err := os.WriteFile(resource, []byte("embed resource"), 0o444); err != nil {
 		t.Fatal(err)
@@ -63,8 +117,8 @@ func TestDevToolCachePreservesOriginalModuleAndReusesPatchedCopy(t *testing.T) {
 	if err != nil || info.Mode().Perm() != 0o444 {
 		t.Fatal("global module permissions were modified", err)
 	}
-	patched, err := os.ReadFile(filepath.Join(fork, "cmd", "nsgo", "dev.go"))
-	if err != nil || !bytes.Contains(patched, []byte("signMacApp(ctx, p, app)")) {
+	patched, err := os.ReadFile(filepath.Join(fork, "cmd", "nsgo", "macdev.go"))
+	if err != nil || bytes.Count(patched, []byte("signMacApp(ctx, p, ")) != 2 {
 		t.Fatal("configured signing is missing from the local tool copy", err)
 	}
 	data, err := os.ReadFile(filepath.Join(fork, "resource.txt"))
@@ -79,7 +133,7 @@ func TestDevModfileReplacesOnlyToolDependencyWithoutChangingProject(t *testing.T
 	if err := os.Mkdir(cache, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	original := []byte("module fixture\n\ngo 1.27.3\n\nrequire " + upstreamModule + " v0.0.0\n" +
+	original := []byte("module fixture\n\ngo 1.27.5\n\nrequire " + upstreamModule + " v0.0.0\n" +
 		"replace " + upstreamModule + " => ./previous\n")
 	projectMod := filepath.Join(directory, "go.mod")
 	if err := os.WriteFile(projectMod, original, 0o600); err != nil {

@@ -56,7 +56,7 @@
 
 ## 从源码构建
 
-需要 macOS、Go 1.27.3 和 Xcode Command Line Tools。首次构建时，Go 和 [NSGo](https://github.com/nsgo-dev/nsgo) 会自动准备其余依赖。
+需要 macOS、Go 1.27.5 和 Xcode Command Line Tools。首次构建时，Go 和 [NSGo](https://github.com/nsgo-dev/nsgo) 会自动准备其余依赖。
 
 ```sh
 make dev          # 开发模式，支持热重载（等同于 go tool nsgo dev）

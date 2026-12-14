@@ -193,7 +193,7 @@ func (a *app) transitionView(cx *core.Scope, value *transition) core.Node {
 			Gap: 10, AlignItems: core.AlignStart, MinHeight: core.Pt(22)}, Children: []core.Node{
 			core.View{Style: core.Style{Width: core.Pt(16), Height: core.Pt(18), AlignItems: core.AlignCenter,
 				JustifyContent: core.JustifyCenter}, Children: []core.Node{mark}},
-			core.View{Style: core.Style{Gap: 2, FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0)}, Children: text},
+			core.View{Style: core.Style{Gap: 2, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: text},
 		}})
 	}
 

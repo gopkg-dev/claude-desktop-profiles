@@ -13,6 +13,9 @@ import (
 //go:embed tray-icon.png
 var trayIconPNG []byte
 
+// setDockVisible shows or hides the app's Dock icon. Tests replace it, as nsgotest does not record the Dock.
+var setDockVisible = desktop.SetDockVisible
+
 func mainWindowConstraints() core.WindowConstraints {
 	// The cards are laid out for a narrow column; full screen and zoom would only stretch them.
 	return core.WindowConstraints{MinWidth: 480, MinHeight: 560, MaxWidth: 600, MaxHeight: 1100, NoMaximize: true}
@@ -20,7 +23,7 @@ func mainWindowConstraints() core.WindowConstraints {
 
 // showWindow brings the main window back, with the app's Dock icon, which closing the window removed.
 func (a *app) showWindow(window *core.Window) {
-	desktop.SetDockVisible(a.cx, true)
+	setDockVisible(a.cx, true)
 	window.Focus()
 }
 
@@ -36,7 +39,7 @@ func (a *app) attachTray() {
 	window.OnClosing(cx, func(closing *core.WindowClosing) {
 		closing.Cancel()
 		window.Hide()
-		desktop.SetDockVisible(cx, false)
+		setDockVisible(cx, false)
 	})
 	// Opening the app again from Finder or Launchpad while it is in the menu bar.
 	cx.OnReopen(func() { a.showWindow(window) })

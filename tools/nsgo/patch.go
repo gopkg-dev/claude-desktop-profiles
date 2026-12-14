@@ -7,38 +7,78 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
-// These fragments are deliberately exact: an upstream change must be reviewed, not silently left unsigned.
-const originalDevSigning = `			if err != nil || len(p.Widgets) == 0 {
-				return err
-			}
-`
+// sourcePatch replaces one fragment of a file in the NSGo module. Fragments are deliberately exact:
+// an upstream change must be reviewed, not silently left unsigned.
+type sourcePatch struct {
+	file     string // slash-separated, relative to the module
+	original string
+	patched  string
+}
 
-const configuredDevSigning = `			if err != nil {
-				return err
-			}
-			if err := signMacApp(ctx, p, app); err != nil {
-				return err
-			}
-			if len(p.Widgets) == 0 {
-				return nil
-			}
-`
+// devSigningPatches make `nsgo dev` sign macOS builds with nsgo.yaml's sign.identity, as release
+// builds do: macOS keeps the permissions it grants an app signed by an identity across builds and
+// drops them with each ad hoc signature. A dev build reaches the app in two ways, a full rebuild,
+// signed before its widgets are registered, and an in-place swap of the binary; both are covered.
+var devSigningPatches = []sourcePatch{
+	{
+		file: "cmd/nsgo/macdev.go",
+		original: `	builtApp, err := buildMacApp(ctx, p, dir, arch)
+	if err != nil {
+		*b = macDevBundle{}
+		return false, err
+	}
+	if len(p.Widgets) > 0 {
+`,
+		patched: `	builtApp, err := buildMacApp(ctx, p, dir, arch)
+	if err != nil {
+		*b = macDevBundle{}
+		return false, err
+	}
+	if err := signMacApp(ctx, p, builtApp); err != nil {
+		*b = macDevBundle{}
+		return false, err
+	}
+	if len(p.Widgets) > 0 {
+`,
+	},
+	{
+		file: "cmd/nsgo/macdev.go",
+		original: `	if err := os.Rename(tmpPath, bin); err != nil {
+		return err
+	}
+	stage(ctx, "signing")
+	return run(ctx, "codesign", "--force", "--sign", "-", app)
+`,
+		patched: `	if err := os.Rename(tmpPath, bin); err != nil {
+		return err
+	}
+	if p.Sign.Identity != "" {
+		return signMacApp(ctx, p, app)
+	}
+	stage(ctx, "signing")
+	return run(ctx, "codesign", "--force", "--sign", "-", app)
+`,
+	},
+}
 
 type moduleInfo struct {
 	Dir     string
 	Version string
 }
 
-func prepareTool(ctx context.Context, development bool) (string, func(), error) {
+// pinnedModule locates the source of the NSGo version the project pins.
+func pinnedModule(ctx context.Context) (moduleInfo, error) {
 	data, err := exec.CommandContext(ctx, "go", "list", "-m", "-json", upstreamModule).Output()
 	if err != nil {
-		return "", nil, fmt.Errorf("无法定位项目锁定的 NSGo 模块：%w", err)
+		return moduleInfo{}, fmt.Errorf("无法定位项目锁定的 NSGo 模块：%w", err)
 	}
 	var module moduleInfo
 	if err := json.Unmarshal(data, &module); err == nil && module.Dir == "" && module.Version != "" {
@@ -51,9 +91,17 @@ func prepareTool(ctx context.Context, development bool) (string, func(), error) 
 		}
 	}
 	if module.Dir == "" || module.Version == "" {
-		return "", nil, errors.New("NSGo 模块路径不可用，请先下载项目依赖")
+		return moduleInfo{}, errors.New("NSGo 模块路径不可用，请先下载项目依赖")
 	}
-	data, err = exec.CommandContext(ctx, "go", "env", "GOMOD").Output()
+	return module, nil
+}
+
+func prepareTool(ctx context.Context, development bool) (string, func(), error) {
+	module, err := pinnedModule(ctx)
+	if err != nil {
+		return "", nil, err
+	}
+	data, err := exec.CommandContext(ctx, "go", "env", "GOMOD").Output()
 	if err != nil {
 		return "", nil, err
 	}
@@ -75,26 +123,39 @@ func prepareTool(ctx context.Context, development bool) (string, func(), error) 
 	return prepareModfile(ctx, cache, filepath.Join(module.Dir, "go.mod"), source, module.Version)
 }
 
-func patchDevSource(source []byte) ([]byte, error) {
-	if bytes.Count(source, []byte(originalDevSigning)) != 1 {
-		return nil, errors.New("NSGo 开发签名适配与当前上游版本不匹配，请检查 tools/nsgo/patch.go")
+// patchSources applies patches to the module in dir and returns the new content of each file they change.
+func patchSources(dir string, patches []sourcePatch) (map[string][]byte, error) {
+	files := map[string][]byte{}
+	for _, patch := range patches {
+		source, ok := files[patch.file]
+		if !ok {
+			data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(patch.file)))
+			if err != nil {
+				return nil, fmt.Errorf("NSGo 开发签名适配与当前上游版本不匹配，请检查 tools/nsgo/patch.go：%w", err)
+			}
+			source = data
+		}
+		if bytes.Count(source, []byte(patch.original)) != 1 {
+			return nil, fmt.Errorf("NSGo 开发签名适配与当前上游版本不匹配（%s），请检查 tools/nsgo/patch.go", patch.file)
+		}
+		files[patch.file] = bytes.Replace(source, []byte(patch.original), []byte(patch.patched), 1)
 	}
-	return bytes.Replace(source, []byte(originalDevSigning), []byte(configuredDevSigning), 1), nil
+	return files, nil
 }
 
 func prepareFork(cache string, module moduleInfo) (string, error) {
-	relative := filepath.Join("cmd", "nsgo", "dev.go")
-	source, err := os.ReadFile(filepath.Join(module.Dir, relative))
+	files, err := patchSources(module.Dir, devSigningPatches)
 	if err != nil {
 		return "", err
 	}
-	patched, err := patchDevSource(source)
-	if err != nil {
-		return "", err
+	digest := sha256.New()
+	fmt.Fprintf(digest, "%s\n%s\n", module.Version, module.Dir)
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		fmt.Fprintf(digest, "%s\n%d\n", name, len(files[name]))
+		digest.Write(files[name])
 	}
-	digest := sha256.Sum256(append([]byte(module.Version+"\n"+module.Dir+"\n"), patched...))
-	fork := filepath.Join(cache, fmt.Sprintf("nsgo-%x", digest[:12]))
-	if existing, err := os.ReadFile(filepath.Join(fork, relative)); err == nil && bytes.Equal(existing, patched) {
+	fork := filepath.Join(cache, fmt.Sprintf("nsgo-%x", digest.Sum(nil)[:12]))
+	if forkHolds(fork, files) {
 		return fork, nil
 	}
 	if err := os.MkdirAll(cache, 0o700); err != nil {
@@ -108,16 +169,26 @@ func prepareFork(cache string, module moduleInfo) (string, error) {
 	if err := os.CopyFS(staging, os.DirFS(module.Dir)); err != nil {
 		return "", err
 	}
-	if err := os.WriteFile(filepath.Join(staging, relative), patched, 0o644); err != nil {
-		return "", err
-	}
-	if err := os.Rename(staging, fork); err != nil {
-		existing, readErr := os.ReadFile(filepath.Join(fork, relative))
-		if readErr != nil || !bytes.Equal(existing, patched) {
+	for name, data := range files {
+		if err := os.WriteFile(filepath.Join(staging, filepath.FromSlash(name)), data, 0o644); err != nil {
 			return "", err
 		}
 	}
+	if err := os.Rename(staging, fork); err != nil && !forkHolds(fork, files) {
+		return "", err
+	}
 	return fork, nil
+}
+
+// forkHolds reports whether fork already holds files, as a copy made earlier or concurrently does.
+func forkHolds(fork string, files map[string][]byte) bool {
+	for name, data := range files {
+		existing, err := os.ReadFile(filepath.Join(fork, filepath.FromSlash(name)))
+		if err != nil || !bytes.Equal(existing, data) {
+			return false
+		}
+	}
+	return true
 }
 
 // prepareModfile gives the CLI its upstream dependency graph without changing the app's go.mod.

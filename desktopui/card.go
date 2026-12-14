@@ -25,7 +25,7 @@ func (a *app) profileCard(cx *core.Scope, profile profiles.Profile, index int, d
 		children = append(children, a.cardBody(cx, profile, refresh), a.cardStrip(cx, profile, disabled, refresh))
 	}
 	style := core.Style{CornerRadius: 14, Background: t.Card(), BorderWidth: 0.5, BorderColor: t.CardBorder(),
-		Shadows: t.CardShadow(), FlexShrink: 0}
+		Shadows: t.CardShadow(), FlexShrink: core.NoShrink}
 	if profile.Active {
 		style.BorderColor = t.ActiveBorder()
 		style.Gradients = []core.Gradient{{Kind: core.GradientLinear, Angle: 180, Stops: []core.ColorStop{
@@ -42,7 +42,7 @@ func (a *app) cardHeader(cx *core.Scope, profile profiles.Profile, index int, di
 		face = avatar("+", -1, 34, 0)
 	}
 	if profile.Active && !profile.NeedsLogin {
-		face = core.View{Style: core.Style{Width: core.Pt(34), Height: core.Pt(34), FlexShrink: 0}, Children: []core.Node{
+		face = core.View{Style: core.Style{Width: core.Pt(34), Height: core.Pt(34), FlexShrink: core.NoShrink}, Children: []core.Node{
 			face,
 			core.View{Label: "当前使用", Style: core.Style{Position: core.Absolute, Right: core.Pt(-1), Bottom: core.Pt(-1),
 				Width: core.Pt(12), Height: core.Pt(12), CornerRadius: 6, Background: t.Green(),
@@ -66,7 +66,7 @@ func (a *app) cardHeader(cx *core.Scope, profile profiles.Profile, index int, di
 	if sub != "" {
 		line = append(line, label(sub, 11, core.FontWeightNormal, t.Secondary()))
 	}
-	identity := core.View{Tooltip: hintNode(cx, cacheTooltip(profile)), Style: core.Style{FlexGrow: 1, FlexShrink: 1,
+	identity := core.View{Tooltip: hintNode(cx, cacheTooltip(profile)), Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1),
 		MinWidth: core.Pt(0), Gap: 4}, Children: []core.Node{
 		core.Text{Content: title, MaxLines: 1, Selectable: core.SelectableOn, TestID: "email-" + profile.ID,
 			Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, Color: t.Text(), MinWidth: core.Pt(0)}},
@@ -100,7 +100,7 @@ func hintNode(cx *core.Scope, content string) core.Node {
 func planBadge(cx *core.Scope, plan string) core.Node {
 	t := tonesOf(cx)
 	white := core.RGB(0xffffff)
-	style := core.Style{Height: core.Pt(16), Padding: core.Symmetric(0, 6), CornerRadius: 5, FlexShrink: 0,
+	style := core.Style{Height: core.Pt(16), Padding: core.Symmetric(0, 6), CornerRadius: 5, FlexShrink: core.NoShrink,
 		AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}
 	color := white
 	switch planKind(plan) {
@@ -282,7 +282,7 @@ func (a *app) cardStrip(cx *core.Scope, profile profiles.Profile, disabled bool,
 		Padding: core.Edges{Left: 14, Right: 8}, Borders: core.Edges{Top: 0.5}, BorderColor: t.Sep(),
 		Background: t.Strip(), CornerRadii: core.Corners{BottomLeft: 14, BottomRight: 14}}, Children: []core.Node{
 		core.Text{Content: text, MaxLines: 1, TestID: "meta-" + profile.ID, Hint: text, Style: core.Style{FontSize: 11,
-			Color: color, FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0)}},
+			Color: color, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}},
 		refreshButton,
 		symbolButton(cx, lucide.Folder, "在访达中显示配置文件夹", "folder-"+profile.ID, 26, t.Secondary(), disabled,
 			func() { a.openProfileDirectory(profile.ID) }),
@@ -357,6 +357,6 @@ func stepRow(cx *core.Scope, mark core.Node, text, hint string, color core.Color
 		lines = append(lines, core.Text{Content: hint, Style: core.Style{FontSize: 11, Color: t.Secondary()}})
 	}
 	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignStart, Gap: 8}, Children: []core.Node{
-		mark, core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), Gap: 2}, Children: lines},
+		mark, core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 2}, Children: lines},
 	}}
 }
