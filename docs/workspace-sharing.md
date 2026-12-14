@@ -39,6 +39,7 @@ Report 的 CodeCopied / CodeUpdated / Tombstoned 为成功提交的数量；失�
 - 普通外部项目 cwd 原样保留。userData 内的 scratch-workspaces 同步用户文件，并映射到 LiveDir；其他内部工作目录（如需要单独处理的 git-shadow）明确跳过。外部目录不存在时报告说明，保留仍可阅读的历史。
 - `cwd` 标识实际工作目录，`originCwd` 标识原项目。旧导入记录缺少原项目或将其写成工作目录时，只从同一会话、同一工作目录的其他副本恢复。
 - 不读取或合并其他会话系统、VM 磁盘、账号 memory 和调度任务。
+- 父会话在目标账号中可用或成功导入后，才将 `spawnedFrom`、`forkedFromSessionId` 和 `displayParentSessionId` 映射到目标 ID。当前账号的明确挂载和解除关联记录优先。旧版导入记录缺少全部关系字段时，从已有副本恢复。此时无法区分旧版遗漏和用户仅清除了显示分组，后者可能重新出现。
 - 不修改各账号目录里的 `archived-sessions.idx`。它只是 Desktop 用来推迟加载已归档会话的提示：列在里面的会话第二轮再读，没列的会话 Desktop 读前 4 KiB 看到顶层 `"isArchived": true` 也会推迟，两轮都会把全部会话读进来；文件读不了就不带提示照常加载。加载完成后 Desktop 按实际的已归档会话重写它，之后每次归档或取消归档也会更新。所以同步后它暂时过期，只影响加载顺序，不影响会话列表；正确性只取决于索引里的 `isArchived`，同步写入的记录很小，这个字段总在前 4 KiB 内。
 - 会话里发布的 Artifact、评论和监听存在云端，属于发布时登录的账号。会话共享到另一个账号后，这些 Artifact 在新账号下查不到，评论监听也无法恢复；需要切回原账号，或在 claude.ai 上把 Artifact 共享给新账号。
 

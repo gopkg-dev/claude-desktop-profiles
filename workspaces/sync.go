@@ -91,6 +91,9 @@ func syncOffline(sources []Source, target Source, backupRoot string) (Report, er
 			return report, err
 		}
 	}
+	if err := inv.linkSessions(tx, target, keys, &report); err != nil {
+		return report, err
+	}
 	if err := tx.commit(); err != nil {
 		return report, err
 	}

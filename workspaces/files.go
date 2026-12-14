@@ -131,7 +131,7 @@ func (tx *transaction) put(rel string, data []byte) error {
 		return err
 	}
 	previous, err := readBounded(dest, maxFileBytes)
-	if err == nil && bytes.Equal(previous, data) {
+	if _, pending := tx.planned[rel]; !pending && err == nil && bytes.Equal(previous, data) {
 		return nil
 	}
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
