@@ -163,6 +163,35 @@ func TestPreSwitchRollbackFailureBlocksTargetButReopensOriginal(t *testing.T) {
 	}
 }
 
+func TestSwitchUsesOnlyOutgoingProfileWhileManualSyncIncludesAll(t *testing.T) {
+	t.Parallel()
+	m, _, a, _ := sharingFixture(t)
+	if err := m.Add(context.Background(), "C"); err != nil {
+		t.Fatal(err)
+	}
+	putLogin(t, m.paths.LiveDir, "account-c")
+	if _, err := m.Snapshot(); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	m.workspaceSync = func(sources []workspaces.Source, target workspaces.Source, _ string) (workspaces.Report, error) {
+		calls++
+		if calls == 1 && (len(sources) != 2 || target.Dir != m.paths.LiveDir) {
+			t.Fatalf("manual sync omitted an account: %+v", sources)
+		}
+		if calls == 2 && (len(sources) != 1 || sources[0].Dir != m.paths.LiveDir || target.Dir != m.profileDir(a)) {
+			t.Fatalf("switch included an unrelated account: %+v", sources)
+		}
+		return workspaces.Report{}, nil
+	}
+	if _, err := m.SyncSessions(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Switch(context.Background(), a); err != nil || calls != 2 {
+		t.Fatalf("switch sync calls=%d err=%v", calls, err)
+	}
+}
+
 func TestSwitchSharesBeforeDirectorySwapAndFailurePreservesLogin(t *testing.T) {
 	t.Parallel()
 	m, d, a, b := sharingFixture(t)

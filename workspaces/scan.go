@@ -63,6 +63,7 @@ type inventory struct {
 	links   map[string]lineageCopies
 	best    map[string]candidate
 	targets map[string]candidate
+	moving  map[string]candidate
 	tombs   map[string]bool
 	marks   deletionIndex
 	ids     map[string]string
@@ -207,6 +208,11 @@ func (inv *inventory) selectRecords(stamps map[string]int64) {
 		if isTarget {
 			if existing, ok := inv.targets[key]; !ok || row.LastActivityAt > existing.record.LastActivityAt {
 				inv.targets[key] = item
+			}
+		}
+		if !isTarget && inv.moving != nil {
+			if prev, ok := inv.moving[key]; !ok || row.LastActivityAt > prev.record.LastActivityAt {
+				inv.moving[key] = item
 			}
 		}
 		if existing, ok := inv.best[key]; !ok || row.LastActivityAt > existing.record.LastActivityAt {

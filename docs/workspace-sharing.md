@@ -18,6 +18,7 @@ type Source struct {
 }
 
 func Sync(sources []Source, target Source, backupRoot string) (Report, error)
+func SyncFrom(source, target Source, backupRoot string) (Report, error)
 ```
 
 sources 应排除 target；包会忽略重复目录，并首先扫描 target 的记录和删除标记。LiveDir 用于避免将切换后失效的 parked 路径写入 scratch workspace 的 cwd。路径必须为绝对路径；已有组件中的符号链接会被拒绝。测试在临时目录中执行，不读取 HOME 或真实 Claude 数据。
@@ -25,6 +26,8 @@ sources 应排除 target；包会忽略重复目录，并首先扫描 target 的
 Report 的 CodeCopied / CodeUpdated / Tombstoned 为成功提交的数量；失败时归零。Skipped 和 Reasons 只有固定理由和计数，没有标题、邮箱、路径或账号 ID。Reasons 还会记录非阻断说明 code_workspace_no_longer_exists / code_workspace_not_accessible：历史索引可见不等于原项目工作目录仍可用。
 
 ## 共享规则
+
+切换账号使用 `SyncFrom`，仅从切出账号向目标账号同步。暂停共享或未登录可能导致某次切换跳过同步，因此会话按最近活动时间选择副本，标题和归档状态分别按 `titleSetAtMs`、`archiveSetAtMs` 选择较新的操作。时间相同保留目标，两个副本都没有操作时间时沿用活动时间规则。保留目标账号的本地设置，不因切出账号仍有旧副本而移除目标删除标记。「立即同步」仍使用 `Sync` 合并所有可用账号。
 
 - 扫描 `claude-code-sessions/<accountUuid>/<orgUuid>/local_<uuid>.json`。
 - 以 cliSessionId 合并逻辑会话，较新 lastActivityAt 优先；同时间保留目标原记录。已存在的逻辑会话沿用目标 sessionId，避免来回切换重复导入。
