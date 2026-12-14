@@ -64,6 +64,7 @@ type inventory struct {
 	best    map[string]candidate
 	targets map[string]candidate
 	tombs   map[string]bool
+	marks   deletionIndex
 	ids     map[string]string
 	origins map[sessionFolder]candidate
 	// trusted marks sessions the user created or already agreed to resume under one of their accounts.
@@ -151,10 +152,11 @@ func (inv *inventory) scanNamespace(
 		if strings.HasPrefix(name, "deleted_") {
 			id := strings.TrimPrefix(strings.TrimPrefix(name, "deleted_"), "local_")
 			if uuidPattern.MatchString(id) {
-				if entry.Type()&os.ModeSymlink != 0 {
-					return ErrUnsafePath
+				stamp, err := readDeletion(namespace, entry)
+				if err != nil {
+					return err
 				}
-				inv.tombs[kind+"/local_"+id] = true
+				inv.marks.markers = append(inv.marks.markers, deletionMarker{source.Identity, kind, "local_" + id, stamp})
 			}
 			continue
 		}
@@ -183,9 +185,25 @@ func (inv *inventory) scanNamespace(
 			continue
 		}
 		inv.ids[idKey] = key
-		item := candidate{
+		inv.marks.records = append(inv.marks.records, candidate{
 			source: source, kind: kind, namespace: namespace, indexPath: path, record: row, target: isTarget,
+		})
+	}
+	return nil
+}
+
+// Deleted copies cannot contribute metadata or supply a destination ID.
+func (inv *inventory) selectRecords(stamps map[string]int64) {
+	for key := range stamps {
+		inv.tombs[key] = true
+	}
+	for _, item := range inv.marks.records {
+		row := item.record
+		if inv.tombs[item.kind+"/"+row.SessionID] {
+			continue
 		}
+		key := inv.ids[row.SessionID]
+		isTarget := item.target
 		if isTarget {
 			if existing, ok := inv.targets[key]; !ok || row.LastActivityAt > existing.record.LastActivityAt {
 				inv.targets[key] = item
@@ -208,7 +226,6 @@ func (inv *inventory) scanNamespace(
 		}
 		inv.rememberOrigin(key, item)
 	}
-	return nil
 }
 
 func findTranscript(root, id string) (string, error) {

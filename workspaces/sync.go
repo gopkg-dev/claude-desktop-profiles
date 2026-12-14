@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -52,12 +53,21 @@ func syncOffline(sources []Source, target Source, backupRoot string) (Report, er
 			return report, err
 		}
 	}
+	history, err := readAliases(target)
+	if err != nil {
+		return report, err
+	}
+	inv.marks.resolve(history)
+	inv.selectRecords(inv.marks.stamps)
 	tx, err := newTransaction(target.Dir, backupRoot)
 	if err != nil {
 		return report, err
 	}
 	defer tx.close()
 	if err := applyTombstones(tx, inv, target, &report); err != nil {
+		return report, err
+	}
+	if err := inv.marks.saveAliases(tx, target); err != nil {
 		return report, err
 	}
 	if err := mergePermissionPrefs(tx, sources, target); err != nil {
@@ -115,7 +125,11 @@ func applyTombstones(tx *transaction, inv *inventory, target Source, report *Rep
 		}
 		rel, _ := filepath.Rel(target.Dir, namespace)
 		marker := filepath.Join(rel, "deleted_"+strings.TrimPrefix(id, "local_"))
-		if err := tx.put(marker, nil); err != nil {
+		var data []byte
+		if stamp := inv.marks.stamps[key]; stamp > 0 {
+			data = strconv.AppendInt(nil, stamp, 10)
+		}
+		if err := tx.put(marker, data); err != nil {
 			return err
 		}
 		for _, path := range namespaces(target, kind) {

@@ -54,7 +54,9 @@ scratch 文件复制保留权限和修改时间，目标同时间文件优先；
 
 ## 删除、备份与失败处理
 
-`deleted_<uuid>`（兼容 `deleted_local_<uuid>`）是显式删除标记，优先于同 ID 索引并传播到目标；旧索引先备份再移出列表。源索引和公共 transcript 保留，没有索引本身不被推断为删除。
+`deleted_<uuid>`（兼容 `deleted_local_<uuid>`）必须是普通文件。标记优先匹配 Desktop ID。只有标记带有效时间戳，才按同一 CLI ID 匹配其他会话，并保留删除后有过活动的副本。不会从 Desktop ID 生成整份对话的删除标记。旧索引先备份再移出列表，源索引和公共 transcript 保留。
+
+目标会话目录中的 `claude-profiles-session-aliases.json` 按账号和组织记录 Desktop ID 与 CLI ID 的对应关系。同步先用上次记录匹配删除标记，再用本次扫描到的有效 ID 替换旧记录。文件损坏或超过 10 MiB 时忽略旧映射。如果旧 ID 已清理且没有可核实的映射，同步不会据此删除其他 ID 的会话。
 
 单个索引上限 10 MiB（与 Desktop 加载器一致），单文件 256 MiB，单次写入 2 GiB，索引最多 10,000 个、文件最多 50,000 个。新内容先在目标目录内的私有暂存目录准备。已有目标文件完整复制并同步到 `backupRoot/workspace-sync-*/<目标相对路径>` 后，才原子替换目标文件，避免先移走旧索引造成文件缺失窗口。
 

@@ -38,7 +38,8 @@ func List(sources []Source) ([]Session, error) {
 		present []bool
 	}
 	byKey := map[string]*merged{}
-	deleted := map[string]bool{}
+	var all deletionIndex
+	profiles := make([]*inventory, len(sources))
 	for index, source := range sources {
 		if !validIdentity(source.Identity) {
 			continue
@@ -50,9 +51,21 @@ func List(sources []Source) ([]Session, error) {
 		if err := inv.scan(source, false, &Report{}); err != nil {
 			return nil, err
 		}
-		for key := range inv.tombs {
-			deleted[key] = true
+		profiles[index] = inv
+		all.records = append(all.records, inv.marks.records...)
+		all.markers = append(all.markers, inv.marks.markers...)
+	}
+	for index, inv := range profiles {
+		if inv == nil {
+			continue
 		}
+		// Preview each destination using the aliases that Sync can see there.
+		history, err := readAliases(sources[index])
+		if err != nil {
+			return nil, err
+		}
+		all.resolve(history)
+		inv.selectRecords(all.stamps)
 		for key, item := range inv.best {
 			entry := byKey[key]
 			if entry == nil {
@@ -70,9 +83,6 @@ func List(sources []Source) ([]Session, error) {
 	sessions := make([]Session, 0, len(byKey))
 	for _, entry := range byKey {
 		record := entry.best.record
-		if deleted[entry.best.kind+"/"+record.SessionID] {
-			continue
-		}
 		cwd := record.Cwd
 		if cwd == "" {
 			cwd = record.OriginCwd
