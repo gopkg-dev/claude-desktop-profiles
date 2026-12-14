@@ -378,9 +378,10 @@ func TestGrantChipHoverShowsOnlyItsGrant(t *testing.T) {
 	application := startPages(t, pageFixture(), false)
 	application.Hover("id:profile-work >> text:Fable 重置")
 	application.Advance(600 * time.Millisecond)
-	application.WaitUntil(3*time.Second, func() bool { return len(application.Query("role:alert")) == 1 })
-	tip := application.Find("role:alert >> text:Fable 重置").Text
-	if strings.Contains(tip, "完全重置") || !strings.Contains(tip, "返还 Fable") {
+	// NSGo's tooltips carry no role; hint-text is the text of each one that shows.
+	application.WaitUntil(3*time.Second, func() bool { return len(application.Query("id:hint-text")) == 1 })
+	tip := application.Find("id:hint-text").Text
+	if !strings.HasPrefix(tip, "Fable 重置") || strings.Contains(tip, "完全重置") || !strings.Contains(tip, "返还 Fable") {
 		t.Fatal("hovering one grant showed others", tip)
 	}
 }

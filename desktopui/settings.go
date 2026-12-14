@@ -64,7 +64,7 @@ func (a *app) pageBar(cx *core.Scope, title string, trailing ...core.Node) core.
 		glassCapsule(cx, toolButton(cx, lucide.ChevronLeft, "返回账号", "back", t.Text(), false, false,
 			func() { a.page.Set("accounts") })),
 		core.Text{Content: title, MaxLines: 1, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold,
-			Color: t.Text(), FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0)}},
+			Color: t.Text(), FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}},
 	}
 	return titleBar(cx, append(children, trailing...)...)
 }
@@ -103,7 +103,7 @@ func formRow(cx *core.Scope, title, detail string, trailing ...core.Node) core.N
 		text = append(text, core.Text{Content: detail, MaxLines: 1, Style: core.Style{FontSize: 11, Color: t.Secondary(),
 			FontVariant: numberVariant}})
 	}
-	children := []core.Node{core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), Gap: 2},
+	children := []core.Node{core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 2},
 		Children: text}}
 	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10,
 		MinHeight: core.Pt(height), Padding: core.Symmetric(4, 14)}, Children: append(children, trailing...)}
@@ -251,7 +251,7 @@ func (a *app) requestLogSettings(cx *core.Scope) core.Node {
 			detail += " · 最新 " + relativeTime(view.summary.Latest, time.Now())
 		}
 	}
-	path := core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), Gap: 3}, Children: []core.Node{
+	path := core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 3}, Children: []core.Node{
 		core.Text{Content: homePath(directory), MaxLines: 1, Hint: directory, Selectable: core.SelectableOn,
 			TestID: "request-log-path", Style: core.Style{FontSize: 12, FontFamily: core.FontMonospace, Color: t.Text()}},
 		core.Text{Content: detail, MaxLines: 1, TestID: "request-log-summary",

@@ -94,7 +94,7 @@ func (a *app) linkSettings(cx *core.Scope) core.Node {
 				core.View{Style: core.Style{Width: core.Pt(28), Height: core.Pt(28), CornerRadius: 7, Background: t.AccentSoft(),
 					AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
 					Children: []core.Node{ui.Icon(link.icon, 15, ui.Fixed(t.Accent()))}},
-				core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), Gap: 2}, Children: []core.Node{
+				core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 2}, Children: []core.Node{
 					core.Text{Content: link.title, MaxLines: 1, Style: core.Style{FontSize: 13, Color: t.Text()}},
 					core.Text{Content: link.detail, MaxLines: 1, Style: core.Style{FontSize: 11, Color: t.Secondary()}},
 				}},
