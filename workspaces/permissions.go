@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -41,8 +42,11 @@ func repairTarget(tx *transaction, item candidate, target Source, trusted bool, 
 	confirm := trusted && item.record.ImportedFrom != "" && !item.record.ResumeConfirmed
 	updateArchive := archive.ArchiveSetAtMs > max(0, item.record.ArchiveSetAtMs)
 	fields := map[string]any{}
+	if item.origin != "" && item.origin != item.record.OriginCwd {
+		fields["originCwd"] = item.origin
+	}
 	if item.record.PermissionMode == "" {
-		fields = permissionFields(mode)
+		maps.Copy(fields, permissionFields(mode))
 	}
 	if !updateArchive && !confirm && len(fields) == 0 {
 		return nil

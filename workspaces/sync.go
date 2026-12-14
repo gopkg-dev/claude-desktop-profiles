@@ -1,6 +1,7 @@
 package workspaces
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"os"
@@ -69,6 +70,7 @@ func syncOffline(sources []Source, target Source, backupRoot string) (Report, er
 	sort.Strings(keys)
 	for _, key := range keys {
 		item := inv.best[key]
+		item.origin = inv.projectOrigin(key, item, target)
 		existing, hasTarget := inv.targets[key]
 		if inv.tombs[item.kind+"/"+item.record.SessionID] ||
 			(hasTarget && inv.tombs[item.kind+"/"+existing.record.SessionID]) {
@@ -174,7 +176,7 @@ func importCode(
 	}
 	row := map[string]any{
 		"sessionId": id, "cliSessionId": item.record.CLISessionID,
-		"cwd": cwd, "originCwd": cwd, "title": item.record.Title,
+		"cwd": cwd, "originCwd": cmp.Or(item.origin, cwd), "title": item.record.Title,
 		"createdAt": item.record.CreatedAt, "lastActivityAt": item.record.LastActivityAt,
 		"importedFrom": "local-1p-code",
 	}

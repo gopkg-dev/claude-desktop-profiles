@@ -49,6 +49,7 @@ type record struct {
 }
 
 type candidate struct {
+	origin    string
 	source    Source
 	kind      string
 	namespace string
@@ -62,6 +63,7 @@ type inventory struct {
 	targets map[string]candidate
 	tombs   map[string]bool
 	ids     map[string]string
+	origins map[sessionFolder]candidate
 	// trusted marks sessions the user created or already agreed to resume under one of their accounts.
 	trusted map[string]bool
 	// modes is the most recently active record of each session that carries a permission mode.
@@ -200,6 +202,7 @@ func (inv *inventory) scanNamespace(
 				inv.modes[key] = row
 			}
 		}
+		inv.rememberOrigin(key, item)
 	}
 	return nil
 }
