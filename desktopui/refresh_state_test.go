@@ -124,15 +124,20 @@ func TestRefreshCooldownAndConcreteErrorsOnCards(t *testing.T) {
 	application := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		return newApp(cx, store, func(context.Context) error { return nil }).view()
 	}, nsgotest.Size(480, 760))
-	application.WaitUntil(3*time.Second, func() bool { return application.Enabled("id:refresh-usage-second") })
+	// The cards appear only after the store is read; Enabled fails the test if the button is not there yet.
+	application.WaitUntil(3*time.Second, func() bool {
+		return application.Exists("id:refresh-usage-second") && application.Enabled("id:refresh-usage-second")
+	})
 	if application.Enabled("id:refresh-usage-first") || !application.Enabled("id:refresh-usage") {
 		t.Fatal("cooldown disabled the wrong refresh controls")
 	}
 	application.Press("id:refresh-usage")
 	failed := func(id string) bool { return strings.Contains(application.Find("id:meta-"+id).Text, "刷新失败") }
-	application.WaitUntil(3*time.Second, func() bool { return failed("second") })
-	if !strings.Contains(application.Find("id:meta-second").Text, profiles.ErrRemoteUsageChanged.Error()) ||
-		failed("first") || application.Enabled("id:refresh-usage-first") {
+	// The card reports the failure before the store is read again and adds the concrete reason after.
+	application.WaitUntil(3*time.Second, func() bool {
+		return failed("second") && strings.Contains(application.Find("id:meta-second").Text, profiles.ErrRemoteUsageChanged.Error())
+	})
+	if failed("first") || application.Enabled("id:refresh-usage-first") {
 		t.Fatal("real failure or normal cooldown was presented incorrectly")
 	}
 	application.Screenshot("refresh-specific-error-cards")
